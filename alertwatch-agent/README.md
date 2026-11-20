@@ -5,6 +5,13 @@ Alertmanager POSTs it to alertwatch's receiver; alertwatch investigates with the
 [labwatch](../labwatch-agent/) uses, decides whether it is really a problem, and emails a short
 "what fired · likely cause · next step" note.
 
+> **Status: DISABLED since 2026-11-19** (too much email). On .98, Alertmanager's root route points at the
+> `null` receiver. The `alertwatch` receiver is still defined but unused. `alertwatch.service` and `alertwatch.timer` are
+> stopped and disabled. Alerts still evaluate in Prometheus and show in Alertmanager/Grafana; they just aren't
+> emailed. To re-enable: set `route.receiver` back to `"alertwatch"` in
+> `/opt/monitoring/alertmanager/config/alertmanager.yml` (backup: `alertmanager.yml.bak-20261119-alertwatch`),
+> reload Alertmanager, then `sudo systemctl enable --now alertwatch.service alertwatch.timer`.
+
 Unlike the morning agents it can run any time, so it is deliberately bounded to protect the interactive GPU:
 
 - arrivals within `ALERTWATCH_COALESCE` (default 60s) are batched into one triage,
