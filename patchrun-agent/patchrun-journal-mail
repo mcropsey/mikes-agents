@@ -1,0 +1,68 @@
+#!/usr/bin/python3
+"""Email the journal of the most recent patchrun.service run.
+
+Started by patchrun-journal-mail.service, which patchrun.service triggers via
+OnSuccess=/OnFailure= (drop-in patchrun-journal-mail.conf). Reuses the Gmail
+settings (SMTP_USER, SMTP_PASS, MAIL_TO) in /opt/labagents/labagents.env.
+
+  patchrun-journal-mail            # send
+  patchrun-journal-mail --print    # print the email instead of sending
+"""
+import smtplib, subprocess, sys
+from email.message import EmailMessage
+
+ENV_FILE = "/opt/labagents/labagents.env"
+UNIT = "patchrun.service"
+MAX_BODY = 200_000  # chars kept inline; the full log is always attached
+
+
+def env(path):
+    out = {}
+    for line in open(path):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def show(prop):
+    return subprocess.run(["systemctl", "show", "-p", prop, "--value", UNIT],
+                          capture_output=True, text=True).stdout.strip()
+
+
+def main():
+    started = show("InactiveExitTimestamp")  # when the last run began
+    result, status = show("Result"), show("ExecMainStatus")
+    cmd = ["journalctl", "-u", UNIT, "--no-pager", "-o", "short-iso"]
+    cmd += ["--since", started] if started else ["--since", "today"]
+    log = subprocess.run(cmd, capture_output=True, text=True).stdout or "(no journal entries found)\n"
+
+    ok = result == "success"
+    host = subprocess.run(["hostname", "-s"], capture_output=True, text=True).stdout.strip()
+    subject = f"patchrun journal [{'OK' if ok else 'FAILED'}] {host} {started or ''}".strip()
+    body = (f"patchrun.service on {host}\nStarted: {started or '?'}\n"
+            f"Result: {result or '?'}  (exit status {status or '?'})\n"
+            f"Command: {' '.join(cmd)}\n\n")
+    inline = log if len(log) <= MAX_BODY else log[-MAX_BODY:] + "\n(truncated; full log attached)\n"
+
+    cfg = env(ENV_FILE)
+    user, pw = cfg.get("SMTP_USER", ""), cfg.get("SMTP_PASS", "").replace(" ", "")
+    to = cfg.get("MAIL_TO") or user
+    msg = EmailMessage()
+    msg["Subject"], msg["From"], msg["To"] = subject, user, to
+    msg.set_content(body + inline)
+    msg.add_attachment(log.encode(), maintype="text", subtype="plain", filename="patchrun-journal.log")
+
+    if "--print" in sys.argv:
+        print(msg.as_string()[:5000]); return
+    if not (user and pw):
+        sys.exit(f"SMTP_USER/SMTP_PASS not set in {ENV_FILE}; not sending")
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+        s.login(user, pw)
+        s.send_message(msg)
+    print(f"emailed {to}: {subject}")
+
+
+if __name__ == "__main__":
+    main()

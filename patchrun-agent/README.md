@@ -50,3 +50,19 @@ summary; execution itself is deterministic. See [litellm/](../litellm/).
 
 `/opt/labagents/data/reports/patchrun/`, listed at `:9440/reports/#patchrun`; metrics `mikes_patchrun_*` and
 report logs via [agenthub](../agenthub/) (dashboard *Agent Lab · Agents II*).
+
+## Journal email after each run
+
+After every `patchrun.service` run, whether it succeeds or fails, `patchrun-journal-mail.service` emails that
+run's full `journalctl -u patchrun.service` output to `MAIL_TO` (added 2026-12-02). The log is inline and attached
+as `patchrun-journal.log`, and the subject says `[OK]` or `[FAILED]`. This is separate from patchrun's own summary
+email. It reuses the Gmail settings in `/opt/labagents/labagents.env`.
+
+| Repo file | Installed as |
+|---|---|
+| `patchrun-journal-mail` | `/usr/local/sbin/patchrun-journal-mail` (`--print` to preview without sending) |
+| `patchrun-journal-mail.service` | `/etc/systemd/system/patchrun-journal-mail.service` |
+| `patchrun-journal-mail.conf` | `/etc/systemd/system/patchrun.service.d/10-journal-mail.conf` (`OnSuccess=`/`OnFailure=`) |
+
+To stop these emails: `sudo rm /etc/systemd/system/patchrun.service.d/10-journal-mail.conf && sudo systemctl daemon-reload`.
+If patchwatch itself fails, patchrun doesn't start, so no journal email is sent.

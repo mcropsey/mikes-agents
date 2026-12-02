@@ -1,0 +1,8 @@
+[Unit]
+Description=Email the journal of the last patchrun.service run
+After=patchrun.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/patchrun-journal-mail
+TimeoutStartSec=5min
