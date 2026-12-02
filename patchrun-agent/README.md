@@ -26,7 +26,14 @@ patchrun --approve <token>     # apply security updates to every host in the pla
 patchrun --approve <token> --all --hosts 192.168.1.103,192.168.1.104
 ```
 
-Not scheduled — it is run on demand (the proposal comes from patchwatch's daily 06:45 email).
+**Scheduled (unattended), since 2026-12-03:** `patchwatch.service` has the drop-in
+`/etc/systemd/system/patchwatch.service.d/10-patchrun.conf` (source: `../patchwatch-agent/patchwatch-onsuccess.conf`)
+with `OnSuccess=patchrun.service`. After each successful daily 06:45 patchwatch plan, `patchrun.service` runs
+`/usr/local/sbin/patchrun-auto` (source: `patchrun-auto`), which applies that plan's security updates with its token,
+with no human approval. It refuses a plan not dated today, and it never reboots.
+
+To stop auto-patching: `sudo rm /etc/systemd/system/patchwatch.service.d/10-patchrun.conf && sudo systemctl daemon-reload`.
+Logs: `journalctl -u patchrun.service --since today`. Manual runs (below) still work as before.
 
 ## Requirements
 
