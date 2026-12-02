@@ -1,0 +1,19 @@
+#!/bin/bash
+# Unattended patchrun: applies SECURITY updates for today's patchwatch plan, no human approval.
+# Started by patchrun.service, which patchwatch.service triggers via OnSuccess= after a successful plan.
+# Never reboots (ops/lab-reboots.sh does that). Hosts unreachable in the inventory are skipped.
+set -euo pipefail
+dir=/opt/labagents/data/reports/patchwatch
+latest=$(ls "$dir"/*.json 2>/dev/null | sort | tail -1)
+[ -n "$latest" ] || { echo "patchrun-auto: no patchwatch plan found"; exit 1; }
+rid=$(basename "$latest" .json)
+today=$(TZ=America/Chicago date +%F)
+if [ "${rid%%_*}" != "$today" ]; then
+  echo "patchrun-auto: latest plan $rid is not from today ($today); not applying"; exit 1
+fi
+token=$(printf 'patchrun:%s' "$rid" | sha256sum | cut -c1-8)
+echo "patchrun-auto: applying plan $rid (token $token)"
+exec /usr/bin/podman run --rm --replace --name patchrun-auto --network host --env-file /opt/labagents/labagents.env \
+  -v /opt/labagents/data:/data:z \
+  -v /home/mcropsey/.ssh:/root/.ssh:ro,z \
+  localhost/labagents:latest labagents.patchrun --approve "$token"

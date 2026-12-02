@@ -1,0 +1,9 @@
+[Unit]
+Description=Auto-apply security updates from today's patch plan (patchrun-agent)
+Wants=network-online.target
+After=network-online.target patchwatch.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/patchrun-auto
+TimeoutStartSec=2h
