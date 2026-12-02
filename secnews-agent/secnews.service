@@ -2,8 +2,15 @@
 Description=Daily cybersecurity news digest (LLM via LiteLLM on .101)
 Wants=network-online.target
 After=network-online.target
+# Retry budget: up to 4 attempts (first run + 3 retries) within 2 hours.
+# A failed run sends no email, so retries can't produce duplicate emails.
+StartLimitIntervalSec=2h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/podman run --rm --replace --name secnews --env-file /opt/secnews/secnews.env -v /opt/secnews/data:/data:Z localhost/secnews:latest
 TimeoutStartSec=30min
+# Retry if the run fails (e.g. LiteLLM on .101 briefly down), 5 min apart.
+Restart=on-failure
+RestartSec=5min

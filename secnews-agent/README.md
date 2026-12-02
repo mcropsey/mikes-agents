@@ -143,11 +143,11 @@ To change the code: edit `/opt/secnews/app/secnews.py`, then rebuild the image (
 | `Content blocked: ...` (HTTP 400) | Key lost its guardrail opt-out; see the LiteLLM setup above. |
 | `401`/`403` from LiteLLM | Key deleted or model list changed; check key `secnews-agent` in the LiteLLM UI. |
 | Very slow LLM step | Another model loaded in LM Studio next to qwen3.8; unload it. |
-| No email at 06:00 | `journalctl -u secnews --since today`. A failed run sends nothing. |
+| No email at 06:00 | `journalctl -u secnews --since today`. A failed run sends nothing. The service retries on failure every 5 min, up to 4 attempts within 2 h (`Restart=on-failure`, added 2026-12-02 after .101 was shut down by its Hyper-V host mid-run), so a short LiteLLM outage just delays the email. If all 4 fail, the unit is left `failed`; run `sudo systemctl reset-failed secnews.service && sudo systemctl start secnews.service`. |
 
 ## Known limits / possible next steps
 
-- A failed scheduled run sends no email (could add a failure notice).
+- A run that still fails after its retries sends no email (could add a failure notice).
 - Single LLM call over raw httpx, no tools. The lab agents (labwatch etc.) use the OpenAI SDK, send
   `X-Agent-Name` headers and labwatch runs a real tool-calling loop; secnews could be moved to the same
   shared code if agent-discovery tooling should classify it the same way.
