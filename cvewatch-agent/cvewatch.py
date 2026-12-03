@@ -112,7 +112,7 @@ def build_index(inv: dict) -> dict:
         for k in h.get("k8s", []):
             add(image_product(k["image"]), {"host": who, "kind": "k8s pod", "name": k["pod"], "version": k["image"]})
         if h.get("k8s"):
-            add("k8s", {"host": who, "kind": "kubernetes node", "name": "k3s" if ip.endswith(".99") else "microk8s",
+            add("k8s", {"host": who, "kind": "kubernetes node", "name": "microk8s",
                         "version": "see host"})
     return index
 

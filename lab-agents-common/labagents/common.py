@@ -24,7 +24,7 @@ HOST = "192.168.1.98"
 LAB_HOSTS = """\
 192.168.1.85  rasp5             Raspberry Pi 5, control node, Twingate
 192.168.1.98  hv-rocky-linux-1  observability hub (Prometheus/Grafana/Loki/Alertmanager), these agents
-192.168.1.99  hv-rocky-linux-2  idle since 2026-12-03: no workloads (k3s retired, cloudflared moved to .100; both stopped is expected)
+192.168.1.99  hv-rocky-linux-2  idle since 2026-12-03: no workloads, only node_exporter + Alloy (no container or Kubernetes software)
 192.168.1.100 hv-rocky-linux-3  infrastructure: Cloudflare tunnel connector (cloudflared), Kong gateway (Noname plugin), Jenkins CI, LiteLLM AI gateway, searxng
 192.168.1.101 hv-rocky-linux-4  vulnerable test API apps on Docker (crAPI, Juice Shop, DVGA, VAmPI, VNotes); owner may power it off (down can be expected)
 192.168.1.102 hv-rocky-linux-5  Noname sensor, MCP servers (crapi/noname/vampi), AI simulator

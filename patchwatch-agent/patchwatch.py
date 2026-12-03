@@ -29,11 +29,11 @@ Lab hosts:
 You get, per host: pending OS updates, Rocky security advisories (with severity and CVE counts), whether a
 reboot is pending, broken package repos; and for container/k8s images whether the registry has a newer build
 of the same tag. Prioritise: critical/important security advisories and known-exploited issues first,
-internet-facing or shared services next (LiteLLM .101, Kong .100, Cloudflare ingress .99, Twingate .85),
+internet-facing or shared services next (.100 infra: Cloudflare tunnel, Kong, LiteLLM, Jenkins; Twingate .85),
 then the rest. Group hosts that need the same thing. Mention reboots after kernel updates. For containers on
-":latest"-style tags suggest pinning. Note risks (e.g. .101 is RAM-tight, k3s/microk8s nodes, the Noname
-sensors) and suggest an order. Be concrete: give the commands (dnf update / apt upgrade / podman pull + recreate).
-The vulnerable-app containers (crAPI, Juice Shop, VAmPI, DVGA) are intentionally vulnerable: don't recommend
+":latest"-style tags suggest pinning. Note risks (e.g. .100 carries the tunnel + gateway for every public route, the microk8s nodes, the Noname
+sensor) and suggest an order. Be concrete: give the commands (dnf update / apt upgrade / podman pull + recreate / docker compose pull + up -d).
+The vulnerable-app containers on .101 (crAPI, Juice Shop, VAmPI, DVGA, VNotes) are intentionally vulnerable: don't recommend
 "fixing" them, only note if they're very old.
 
 Reply with ONLY this JSON:
