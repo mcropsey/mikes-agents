@@ -3,7 +3,7 @@
 Part of [mikes-agents](../README.md). Every agent gets **its own virtual key** and **its own entry in the
 LiteLLM agent registry** (UI → *Agents*), linked by `agent_id`, so traffic and spend are attributed per agent.
 
-LiteLLM runs on **192.168.1.101** in the rootful podman container `litellm` (UI http://192.168.1.101:4000/ui).
+LiteLLM runs on **192.168.1.100** (moved from .101 on 2026-12-03, quadlet units + DB volume moved as-is) in the rootful podman container `litellm` (UI http://192.168.1.100:4000/ui).
 
 ## Key settings (all agents)
 
@@ -61,7 +61,7 @@ LiteLLM reports its own metrics to the lab Prometheus/Grafana; nothing custom in
   ```
   then `sudo systemctl restart litellm` (backup: `config.yaml.bak-pre-prometheus-20261019`).
 - **Scraped** by Prometheus on `.98` (`job_name: litellm`, `metrics_path: /metrics/` — `/metrics` 307-redirects —
-  target `192.168.1.101:4000`). `/metrics` carries only aggregate operational data (request/token/spend/latency
+  target `192.168.1.100:4000`). `/metrics` carries only aggregate operational data (request/token/spend/latency
   counts, key aliases), no prompts or secrets, and the lab is firewalled.
 - **Dashboard:** *LiteLLM Gateway* (`/d/litellm-gateway`, folder **LiteLLM**), source copy
   [`grafana/litellm-gateway.json`](grafana/litellm-gateway.json), installed at

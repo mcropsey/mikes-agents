@@ -75,7 +75,7 @@ systemctl list-timers secnews.timer    # next scheduled run
 
 | Variable | Value | Notes |
 |---|---|---|
-| `LITELLM_URL` | `http://192.168.1.101:4000/v1` | LiteLLM gateway |
+| `LITELLM_URL` | `http://192.168.1.100:4000/v1` | LiteLLM gateway |
 | `LITELLM_API_KEY` | `sk-...YStw` | Virtual key alias `secnews-agent` |
 | `MODEL` | `qwen3.8-27b` | Only model the key may use |
 | `MAIL_TO` | `mcropsey@gmail.com` | Default recipient |

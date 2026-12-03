@@ -20,7 +20,7 @@ from pathlib import Path
 import feedparser
 import httpx
 
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://192.168.1.101:4000/v1")
+LITELLM_URL = os.environ.get("LITELLM_URL", "http://192.168.1.100:4000/v1")
 LITELLM_KEY = os.environ["LITELLM_API_KEY"]
 MODEL = os.environ.get("MODEL", "qwen3.8-27b")
 SMTP_USER = os.environ.get("SMTP_USER", "")

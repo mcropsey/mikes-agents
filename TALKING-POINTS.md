@@ -7,7 +7,7 @@ Open tabs before you start:
 - Grafana *Agent Lab · Daily Reports* — http://192.168.1.98:3000/d/agent-daily-reports
 - Grafana *Agent Lab · Agents II* — http://192.168.1.98:3000/d/agent-lab-ii
 - Report index — http://192.168.1.98:9440/reports/
-- LiteLLM *Agents* page — http://192.168.1.101:4000/ui (shows per-agent traffic/spend)
+- LiteLLM *Agents* page — http://192.168.1.100:4000/ui (shows per-agent traffic/spend)
 
 ---
 

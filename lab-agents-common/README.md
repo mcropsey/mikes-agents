@@ -40,7 +40,7 @@ labinventory on the host and several containers use the same directory).
 
 | Variable | Example | Used by |
 |---|---|---|
-| `LITELLM_URL` | `http://192.168.1.101:4000/v1` | all |
+| `LITELLM_URL` | `http://192.168.1.100:4000/v1` | all |
 | `MODEL` | `qwen3.8-27b` | all |
 | `LABWATCH_KEY` / `CVEWATCH_KEY` / `PATCHWATCH_KEY` | `sk-...` | one per agent (see [../litellm](../litellm/)) |
 | `PROM_URL` / `LOKI_URL` / `ALERTMANAGER_URL` | `http://192.168.1.98:9090` / `:3100` / `:9093` | labwatch |

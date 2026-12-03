@@ -11,7 +11,7 @@ from pathlib import Path
 
 from openai import OpenAI
 
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://192.168.1.101:4000/v1")
+LITELLM_URL = os.environ.get("LITELLM_URL", "http://192.168.1.100:4000/v1")
 MODEL = os.environ.get("MODEL", "qwen3.8-27b")
 SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASS = os.environ.get("SMTP_PASS", "").replace(" ", "")
@@ -23,10 +23,10 @@ HOST = "192.168.1.98"
 # `host` label in Prometheus/Loki: models query with it (a wrong .105 name once caused a false "72h no logs")
 LAB_HOSTS = """\
 192.168.1.85  rasp5             Raspberry Pi 5, control node, Twingate
-192.168.1.98  hv-rocky-linux-1  observability hub (Prometheus/Grafana/Loki/Alertmanager), VulnNotes API, these agents
-192.168.1.99  hv-rocky-linux-2  k3s cluster + Cloudflare tunnel ingress, Noname sensor
-192.168.1.100 hv-rocky-linux-3  Kong gateway + Jenkins CI
-192.168.1.101 hv-rocky-linux-4  LiteLLM AI gateway, crAPI + Juice Shop labs, Noname sensor (RAM-tight)
+192.168.1.98  hv-rocky-linux-1  observability hub (Prometheus/Grafana/Loki/Alertmanager), these agents
+192.168.1.99  hv-rocky-linux-2  Cloudflare tunnel (cloudflared) only; k3s retired 2026-12-03 (k3s down is expected)
+192.168.1.100 hv-rocky-linux-3  infrastructure: Kong gateway (Noname plugin), Jenkins CI, LiteLLM AI gateway, searxng
+192.168.1.101 hv-rocky-linux-4  vulnerable test API apps on Docker (crAPI, Juice Shop, DVGA, VAmPI, VNotes); owner may power it off (down can be expected)
 192.168.1.102 hv-rocky-linux-5  Noname sensor, MCP servers (crapi/noname/vampi), AI simulator
 192.168.1.103 hv-rocky-linux-6  RHCSA practice workstation
 192.168.1.104 hv-rocky-linux-7  RHCSA practice workstation

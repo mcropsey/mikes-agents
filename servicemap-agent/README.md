@@ -49,7 +49,7 @@ timers, run-parts cron, ...) are marked **baseline**: hidden by default, never s
 * **configured**: `host:port` URLs in a service's `Environment=` or `--env-file` / `EnvironmentFile=` (e.g. the lab agents
   -> LiteLLM `.101:4000`, LiteLLM -> LM Studio `.194:1234`, mcp-heartbeat -> crapi-mcp `.102:8009`). Only `host:port` is kept.
 * **declared**: optional `/opt/labagents/data/servicemap/extra-edges.conf`, lines like
-  `192.168.1.101/podman-root/root/litellm -> 192.168.1.194:1234` (component id from `servicemap.json`).
+  `192.168.1.100/podman-root/root/litellm -> 192.168.1.194:1234` (component id from `servicemap.json`).
 
 ## Secrets and what gets published
 
