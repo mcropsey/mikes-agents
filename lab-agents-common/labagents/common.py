@@ -34,6 +34,7 @@ LAB_HOSTS = """\
 192.168.1.91  ubuntu-1          Ubuntu 24.04 general purpose VM on the Hyper-V host (new)
 192.168.1.92  ubuntu-2          Ubuntu 24.04 general purpose VM on the Hyper-V host (new)
 192.168.1.93  ubuntu-3          Ubuntu 24.04 general purpose VM on the Hyper-V host (new)
+192.168.1.221 office-pc         Windows 11 Pro Hyper-V host for hv-rocky-linux-1..8 and ubuntu-1..3; SSH as mwcropsey@outlook.com (not mcropsey), not monitored
 192.168.1.75  rk1               Raspberry Pi 5, microk8s node
 192.168.1.76  rk2               Raspberry Pi 5, microk8s node
 192.168.1.77  rk3               Raspberry Pi 5, microk8s worker node (joined 2026-12-03; was rk4 @ .78)
