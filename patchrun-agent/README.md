@@ -6,12 +6,15 @@ recommends, **with human approval**. patchwatch writes the plan; patchrun carrie
 ## Safety model
 
 - **Dry-run by default.** With no `--approve`, patchrun only *simulates* on every host
-  (`dnf check-update --security` / `apt-get -s upgrade`) and reports what would change. Nothing is modified.
+  (`dnf check-update --security` / `apt-get -s upgrade`, `-security` pocket only) and reports what would change. Nothing is modified.
 - **Approval is tied to the plan.** `--approve <token>` actually applies. The token is derived from the latest
   patchwatch report id, so an approval only matches the plan it was issued for — a newer patchwatch plan needs
   a new token. Run a dry-run to see the current token.
 - **Security updates only** unless `--all`. It **never reboots** (that's [ops/lab-reboots.sh](../ops/)), but it
   reports which hosts now need one.
+- **How each OS is patched:** Rocky uses `dnf update --security`. Ubuntu uses its own `unattended-upgrade`, so each
+  host's `Allowed-Origins` applies (the Pis also allow `noble-updates`). Until 2026-12-21 the apt path installed
+  *every* pending update, and a failed install was not reported as an error; both are fixed.
 - The intentionally-vulnerable lab containers (crAPI/Juice Shop/VAmPI/DVGA) are never touched — this patches
   host OS packages only.
 

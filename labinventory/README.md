@@ -27,7 +27,7 @@ than in a container, using only the Python 3.9 standard library. It visits every
 | Containers | rootless podman, rootful podman, docker (skipped if it is the podman shim): name, image, image id, repo digests, created | same |
 | Kubernetes pods | `k3s kubectl` / `microk8s kubectl get pods -A`: image + imageID (digest) | same |
 
-`.77` (rk3) and `.78` (rk4) are reserved by the owner and are left out of `hosts.conf`.
+`.77` (rk3) was added on 2026-12-21 so it is patched automatically with the other nodes.
 
 ## Files
 

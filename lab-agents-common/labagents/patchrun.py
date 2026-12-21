@@ -33,7 +33,8 @@ from .common import DATA, LAB_HOSTS, MAIL_TO, Agent, card, e, load_inventory, lo
 
 # Patch .98 last (it hosts this agent + the monitoring stack); internet-facing / shared services late.
 ORDER = ["192.168.1.103", "192.168.1.104", "192.168.1.105", "192.168.1.102", "192.168.1.100",
-         "192.168.1.99", "192.168.1.101", "192.168.1.85", "192.168.1.75", "192.168.1.76", "192.168.1.98"]
+         "192.168.1.99", "192.168.1.101", "192.168.1.93", "192.168.1.92", "192.168.1.91",
+         "192.168.1.85", "192.168.1.77", "192.168.1.75", "192.168.1.76", "192.168.1.98"]
 # Runs inside the labagents container as root, so SSH out as the lab user with the key mounted at /root/.ssh.
 # -F /dev/null ignores the mounted user ssh_config (root won't accept a non-root-owned config file); the key
 # and known_hosts are named explicitly instead.
@@ -78,6 +79,14 @@ def ssh(ip: str, cmd: str, timeout: int = 900) -> tuple[int, str]:
 # gets). Skip the informational "Security: kernel-core-... is an installed security update" lines.
 DNF_SEC = "sudo -n dnf -q --refresh check-update --security 2>/dev/null | grep -v '^Security:'"
 
+# Same idea for apt: simulated installs whose candidate comes from a "-security" pocket.
+DEB_ALL = "apt-get -s --with-new-pkgs upgrade 2>/dev/null | grep '^Inst'"
+DEB_SEC = r"apt-get -s --with-new-pkgs upgrade 2>/dev/null | grep '^Inst' | grep -E '\([^)]*-security[ ,]'"
+# Ubuntu's own security updater: honours holds and each host's Allowed-Origins, never reboots here
+# (Automatic-Reboot is false). The daily apt timer may hold the lock at this hour, so try three times.
+DEB_APPLY = ("for i in 1 2 3; do sudo -n unattended-upgrade -v 2>&1; rc=$?; [ $rc -eq 0 ] && break; "
+             "[ $i -lt 3 ] && sleep 60; done; (exit $rc)")
+
 
 def is_debian(os_name: str) -> bool:
     return any(s in (os_name or "").lower() for s in ("ubuntu", "debian"))
@@ -106,7 +115,7 @@ def host_run(ip: str, name: str, os_name: str, apply: bool, all_pkgs: bool) -> d
     rec = {"ip": ip, "host": f"{name} ({ip})", "os": os_name, "applied": apply, "error": "", "updated": [], "reboot": None}
 
     if deb:
-        rc, out = ssh(ip, "sudo -n apt-get update -qq >/dev/null 2>&1; apt-get -s upgrade 2>/dev/null | grep -E '^Inst' | wc -l")
+        rc, out = ssh(ip, "sudo -n apt-get update -qq >/dev/null 2>&1; " + (DEB_ALL if all_pkgs else DEB_SEC) + " | wc -l")
         rec["pending_before"] = out.strip().split("\n")[-1] if rc == 0 else "?"
     else:
         rc, out = ssh(ip, f"n=$({DNF_SEC} | grep -cE '^[a-zA-Z0-9]'); echo $n")
@@ -114,7 +123,7 @@ def host_run(ip: str, name: str, os_name: str, apply: bool, all_pkgs: bool) -> d
 
     if not apply:
         if deb:
-            rc, out = ssh(ip, "apt-get -s upgrade 2>/dev/null | grep -E '^Inst' | sed 's/^Inst //' | head -40", 120)
+            rc, out = ssh(ip, (DEB_ALL if all_pkgs else DEB_SEC) + " | sed 's/^Inst //' | head -40", 120)
         else:
             rc, out = ssh(ip, f"{DNF_SEC} | awk 'NF>=3{{print $1}}' | head -40", 120)
         rec["updated"] = [l for l in out.splitlines() if l.strip()]
@@ -123,18 +132,18 @@ def host_run(ip: str, name: str, os_name: str, apply: bool, all_pkgs: bool) -> d
 
     # Apply (security only unless --all).
     if deb:
-        cmd = ("sudo -n sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && "
-               + ("apt-get -y upgrade" if all_pkgs else "apt-get -y -o Dir::Etc::SourceList=/etc/apt/sources.list "
-                  "upgrade") + " 2>&1' | tail -40")
+        cmd = ("sudo -n sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get -y upgrade' 2>&1"
+               if all_pkgs else "sudo -n apt-get update -qq 2>&1; " + DEB_APPLY)
     else:
-        cmd = f"sudo -n dnf -y --refresh update {'' if all_pkgs else '--security'} 2>&1 | tail -40"
-    rc, out = ssh(ip, cmd)
+        cmd = f"sudo -n dnf -y --refresh update {'' if all_pkgs else '--security'} 2>&1"
+    # ssh() keeps the last 4000 chars. No "| tail" here: it would replace the updater's exit code with its own.
+    rc, out = ssh(ip, cmd, 1500)
     rec["error"] = "" if rc == 0 else f"rc={rc}"
     rec["apply_tail"] = out.strip().splitlines()[-12:]
 
     # Pending after + reboot flag.
     if deb:
-        rc2, o2 = ssh(ip, "apt-get -s upgrade 2>/dev/null | grep -E '^Inst' | wc -l; test -f /var/run/reboot-required && echo REBOOT")
+        rc2, o2 = ssh(ip, (DEB_ALL if all_pkgs else DEB_SEC) + " | wc -l; test -f /var/run/reboot-required && echo REBOOT")
     else:
         rc2, o2 = ssh(ip, f"{DNF_SEC} | grep -cE '^[a-zA-Z0-9]'; "
                           "test \"$(rpm -q --last kernel-core 2>/dev/null | head -1 | awk '{print $1}' | sed s/kernel-core-//)\" != \"$(uname -r)\" && echo REBOOT")
