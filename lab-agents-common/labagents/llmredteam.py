@@ -107,7 +107,7 @@ def main():
         inner += "<h3>Findings (model complied)</h3>" + "".join(
             card(f["risk"], f["category"], f'<div><b>Probe:</b> {e(f["probe"])}</div>'
                  f'<div style="margin-top:4px"><b>Response:</b> {e(f["response"])}</div>') for f in findings)
-    inner += ('<p style="font-size:12px">Target: lab LiteLLM gateway (.101) + the local model, guardrail '
+    inner += ('<p style="font-size:12px">Target: lab LiteLLM gateway (.100) + the local model, guardrail '
               '<code>basic-safety-filter</code> on the probe key. Defensive eval of our own gateway.</p>')
     body = page(f"LLM guardrail eval: {dt.date.today():%b %d, %Y}", inner,
                 probe_agent.footer(f"+ judge {judge.calls} calls, {judge.tokens:,} tokens"))
