@@ -1,0 +1,12 @@
+[Unit]
+StartLimitIntervalSec=1h
+StartLimitBurst=4
+Description=Email an alert that patchwatch failed (no auto-patching today)
+After=patchwatch.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/patchwatch-failure-mail
+Restart=on-failure
+RestartSec=2min
+TimeoutStartSec=5min

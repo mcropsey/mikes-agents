@@ -82,3 +82,10 @@ labinventory && patchwatch   # fresh inventory first (e.g. right after patching)
 ```
 
 The agent only reads and reports. It never installs anything.
+
+## Failure alert
+
+If `patchwatch.service` fails, auto-patching does not start. The drop-in `patchwatch-onfailure.conf` (installed as
+`/etc/systemd/system/patchwatch.service.d/20-failure-mail.conf`) then starts `patchwatch-failure-mail.service`, which
+runs `/usr/local/sbin/patchwatch-failure-mail`. It emails the log and whether the LLM and LiteLLM are up, without using
+the LLM. Preview it with `sudo patchwatch-failure-mail --print`. It cannot alert if `.98` itself is off.

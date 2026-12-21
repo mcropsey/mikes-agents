@@ -1,0 +1,69 @@
+#!/usr/bin/python3
+"""Email an alert when patchwatch.service fails, because auto-patching (patchrun) then does not run.
+
+Started by patchwatch-failure-mail.service via OnFailure= (drop-in patchwatch-onfailure.conf).
+Deliberately does not use the LLM: the LLM being down is the usual reason patchwatch fails.
+
+  patchwatch-failure-mail            # send
+  patchwatch-failure-mail --print    # print the email instead of sending
+"""
+import smtplib
+import subprocess
+import sys
+import urllib.request
+from email.message import EmailMessage
+
+ENV_FILE = "/opt/labagents/labagents.env"
+UNIT = "patchwatch.service"
+CHECKS = {"LLM server (.194)": "http://192.168.1.194:1234/v1/models",
+          "LiteLLM (.100)": "http://192.168.1.100:4000/health/readiness"}
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+
+
+def env(path):
+    pairs = (l.strip().split("=", 1) for l in open(path) if "=" in l and not l.lstrip().startswith("#"))
+    return {k.strip(): v.strip().strip("\"'") for k, v in pairs}
+
+
+def reachable(url):
+    try:
+        with urllib.request.urlopen(url, timeout=8) as r:
+            return f"up (HTTP {r.status})"
+    except Exception as ex:
+        return f"DOWN ({ex})"
+
+
+def main():
+    started = run("systemctl", "show", "-p", "InactiveExitTimestamp", "--value", UNIT)
+    result = run("systemctl", "show", "-p", "Result", "--value", UNIT)
+    log = run("journalctl", "-u", UNIT, "--no-pager", "-o", "short-iso", "--since", started or "today")
+    checks = "\n".join(f"  {name}: {reachable(url)}" for name, url in CHECKS.items())
+    msg = EmailMessage()
+    msg["Subject"] = f"Servers NOT auto-patched: patchwatch failed ({started or 'time unknown'})"
+    msg.set_content(
+        "patchwatch failed, so patchrun did not start and no servers were patched by it.\n"
+        "(Ubuntu servers also update themselves daily; the Rocky servers do not.)\n\n"
+        f"Started: {started or '?'}\nResult: {result or '?'}\n\nChecked just now:\n{checks}\n\n"
+        "Once the cause is fixed, make the plan and patch with (on .98):\n"
+        "  sudo systemctl start patchwatch.service\n\n"
+        "Last log lines:\n" + "\n".join(log.splitlines()[-40:]) + "\n")
+
+    cfg = env(ENV_FILE)
+    user, pw = cfg.get("SMTP_USER", ""), cfg.get("SMTP_PASS", "").replace(" ", "")
+    msg["From"], msg["To"] = user, cfg.get("MAIL_TO") or user
+    if "--print" in sys.argv:
+        print(msg.as_string())
+        return
+    if not (user and pw):
+        sys.exit(f"SMTP_USER/SMTP_PASS not set in {ENV_FILE}; not sending")
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+        s.login(user, pw)
+        s.send_message(msg)
+    print(f"emailed {msg['To']}: {msg['Subject']}")
+
+
+if __name__ == "__main__":
+    main()
