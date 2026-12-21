@@ -10,7 +10,7 @@ everything that runs there, has the local model label each component, and publis
        systemd + user units, timers, cron, podman (rootless + root), docker, k3s/microk8s workloads,
        long-running scripts outside any service, TCP listeners + connections (tagged with their cgroup),
        lab endpoints in each service's Environment/env-file          ──► data/servicemap/raw/latest.json
-  2  labagents.servicemap   (podman, own LiteLLM key) ──► LiteLLM .101:4000 ──► qwen3.8-27b on .194
+  2  labagents.servicemap   (podman, own LiteLLM key) ──► LiteLLM .101:4000 ──► qwen4-35b-a3b on .194
        components + dependency edges, category/purpose labels (cached), host roles, diff vs yesterday
                                                                     ──► data/servicemap/site/*
   3  servicemap_publish.sh  (host, as mcropsey) ──git push──► cropsey-lab/service-map/ (only if the map changed)

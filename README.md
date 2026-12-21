@@ -1,7 +1,7 @@
 # mikes-agents
 
 Small, scheduled AI agents for the Cropsey home lab. They all run on **192.168.1.98** (hv-rocky-linux-1)
-as podman containers started by systemd timers. They reach the local LLM (**qwen3.8-27b** in LM Studio on an
+as podman containers started by systemd timers. They reach the local LLM (**qwen4-35b-a3b** in LM Studio on an
 RTX 5090) only through the **LiteLLM** gateway on .101, and they email their reports through Gmail.
 
 | Agent | What it does | Schedule (America/Chicago) | Manual run on .98 |
@@ -48,7 +48,7 @@ flowchart LR
   SM -->|ssh + sudo -n| HOSTS
   SM -->|git push| GH[(github cropsey-lab/service-map)]
   SN & LW & CW & PW & SM -->|/v1/chat/completions, own key each| LL[LiteLLM :4000 on .101]
-  LL -->|qwen3.8-27b only| LMS[LM Studio on .194, RTX 5090]
+  LL -->|qwen4-35b-a3b only| LMS[LM Studio on .194, RTX 5090]
   SN -->|RSS + KEV| NET[(internet feeds)]
   CW -->|NVD API + KEV| NET
   PW -->|registry manifest HEAD| REG[(Docker Hub / ghcr / quay / registry.k8s.io)]
@@ -59,7 +59,7 @@ flowchart LR
  05:30 labinventory ──ssh──► 11 lab hosts ──► /opt/labagents/data/inventory/latest.json
  05:40 servicemap   ──ssh──► Grafana's hosts ──► LLM labels ──► :9440 page + Grafana + GitHub
  06:00 secnews  ─┐
- 06:15 labwatch ─┼─► LiteLLM (.101:4000) ──► LM Studio qwen3.8-27b (.194, RTX 5090)
+ 06:15 labwatch ─┼─► LiteLLM (.101:4000) ──► LM Studio qwen4-35b-a3b (.194, RTX 5090)
  06:30 cvewatch ─┤        one virtual key + agent-registry entry per agent
  06:45 patchwatch┘       (agentdemo uses two keys; llmredteam uses two)
  06:50 llmredteam (Sun)  guardrail eval
@@ -78,7 +78,7 @@ hand. agentdemo and llmredteam each use **two** LiteLLM keys (two personas / pro
 
 ## Design rules
 
-- **Local model only, one model only.** Every key is restricted to `qwen3.8-27b`. Calling other LM Studio
+- **Local model only, one model only.** Every key is restricted to `qwen4-35b-a3b`. Calling other LM Studio
   models makes them load next to qwen3.8 and pushes it onto the CPU (~0.3 tok/s).
 - **Run before the workday.** The GPU is used interactively 08:00-22:00, so all schedules finish before 07:00.
   A typical morning uses the GPU for ~8 minutes in total (secnews ~1.5 min, labwatch ~1.5 min, cvewatch ~1.5 min,

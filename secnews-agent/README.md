@@ -14,9 +14,9 @@ emails it to mcropsey@gmail.com. It can also be run by hand at any time.
  .98 hv-rocky-linux-1                     .101 hv-rocky-linux-4           .194 (RTX 5090)
  ┌──────────────────────────┐             ┌──────────────────────┐        ┌───────────────────┐
  │ secnews.timer (06:00)    │             │ LiteLLM :4000        │        │ LM Studio :1234   │
- │   └ secnews.service      │  HTTP POST  │  key: secnews-agent  │  HTTP  │  qwen/qwen3.8-27b │
+ │   └ secnews.service      │  HTTP POST  │  key: secnews-agent  │  HTTP  │  qwen/qwen4-35b-a3b │
  │       └ podman run       ├────────────►│  agent: secnews-agent├───────►│                   │
- │         localhost/secnews│ /v1/chat/   │  model: qwen3.8-27b  │        └───────────────────┘
+ │         localhost/secnews│ /v1/chat/   │  model: qwen4-35b-a3b│        └───────────────────┘
  │ `secnews` (manual run)   │ completions └──────────────────────┘
  └─────────┬───────┬────────┘
            │       └──── HTTPS ──► RSS feeds + CISA KEV JSON (internet)
@@ -77,7 +77,7 @@ systemctl list-timers secnews.timer    # next scheduled run
 |---|---|---|
 | `LITELLM_URL` | `http://192.168.1.100:4000/v1` | LiteLLM gateway |
 | `LITELLM_API_KEY` | `sk-...YStw` | Virtual key alias `secnews-agent` |
-| `MODEL` | `qwen3.8-27b` | Only model the key may use |
+| `MODEL` | `qwen4-35b-a3b` | Only model the key may use |
 | `MAIL_TO` | `mcropsey@gmail.com` | Default recipient |
 | `SMTP_USER` | `mcropsey@gmail.com` | Gmail account that sends |
 | `SMTP_PASS` | *(Gmail app password)* | 16 chars, from https://myaccount.google.com/apppasswords |
@@ -87,16 +87,16 @@ If `SMTP_PASS` is empty, runs still save the report and skip the email.
 
 ## LiteLLM setup (on .101)
 
-- **Virtual key** `secnews-agent`: `models: ["qwen3.8-27b"]`, `max_parallel_requests: 1`, `rpm_limit: 30`,
+- **Virtual key** `secnews-agent`: `models: ["qwen4-35b-a3b"]`, `max_parallel_requests: 1`, `rpm_limit: 30`,
   metadata tag `secnews`. Restricting the model means the agent can never make LM Studio load a second model
   next to qwen3.8 (which would push it to CPU).
 - **Agent registry** entry `secnews-agent` (agent_id `54c73c96-…`), name "Cybersecurity News Digest
-  (secnews-agent)", skills *news-triage* and *kev-watch*, `object_permission.models = ["qwen3.8-27b"]`.
+  (secnews-agent)", skills *news-triage* and *kev-watch*, `object_permission.models = ["qwen4-35b-a3b"]`.
   The key is linked via `agent_id`, so traffic is attributed to the agent on the LiteLLM *Agents* page.
 - Each request carries `metadata.tags = ["secnews"]` and `user = "secnews-agent@192.168.1.98"`.
 - Key metadata `opted_out_global_guardrails: ["basic-safety-filter"]`: the lab-wide content filter blocks
   security vocabulary that is normal in security news. The filter still applies to all other keys.
-- Spend shows $0.00 because the `qwen3.8-27b` route has no price configured.
+- Spend shows $0.00 because the `qwen4-35b-a3b` route has no price configured.
 
 To (re)create both, use [../litellm/register_agent.py](../litellm/) with alias `secnews-agent`.
 

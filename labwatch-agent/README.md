@@ -10,7 +10,7 @@ lines before it reports.
 ```
             ┌────────── snapshot (14 PromQL checks + Loki error counts + Alertmanager) ──────────┐
 labwatch ───┤                                                                                     │
-            └─► LiteLLM ─► qwen3.8-27b ──tool calls──► prometheus_query / prometheus_range /       │
+            └─► LiteLLM ─► qwen4-35b-a3b ──tool calls──► prometheus_query / prometheus_range /       │
                      ▲                                  loki_logs / loki_metric  ◄── .98 :9090/:3100
                      └──────────── results (≤6000 chars each), up to 8 rounds ─────────────────────┘
                                   final JSON → HTML report → /opt/labagents/data/reports/labwatch + Gmail

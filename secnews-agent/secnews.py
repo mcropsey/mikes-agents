@@ -1,6 +1,6 @@
 """Daily cybersecurity news digest.
 
-Pulls security RSS feeds and the CISA KEV catalog, asks the local LLM (qwen3.8-27b via LiteLLM)
+Pulls security RSS feeds and the CISA KEV catalog, asks the local LLM (qwen4-35b-a3b via LiteLLM)
 to triage and summarize, saves an HTML/Markdown report and emails it through Gmail SMTP.
 
 Usage: secnews.py [--hours N] [--no-email] [--to ADDR]
@@ -22,7 +22,7 @@ import httpx
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://192.168.1.100:4000/v1")
 LITELLM_KEY = os.environ["LITELLM_API_KEY"]
-MODEL = os.environ.get("MODEL", "qwen3.8-27b")
+MODEL = os.environ.get("MODEL", "qwen4-35b-a3b")
 SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASS = os.environ.get("SMTP_PASS", "").replace(" ", "")
 MAIL_TO = os.environ.get("MAIL_TO", "mcropsey@gmail.com")
@@ -111,7 +111,7 @@ def ask_llm(client, articles, kev):
                  f"(added {v['dateAdded']}, ransomware use: {v.get('knownRansomwareCampaignUse')})" for v in kev]
     prompt = ("ARTICLES:\n\n" + "\n\n".join(lines) +
               "\n\nNEW CISA KEV ENTRIES:\n" + ("\n".join(kev_lines) or "none"))
-    # qwen3.8 reasons before answering and the reasoning counts against max_tokens (8-12k seen),
+    # the model reasons before answering and the reasoning counts against max_tokens (8-12k seen),
     # so leave plenty of room and retry once if the answer still comes back cut off or empty.
     for attempt in (1, 2):
         resp = client.post(f"{LITELLM_URL}/chat/completions", timeout=1200,

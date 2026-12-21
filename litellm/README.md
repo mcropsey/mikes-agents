@@ -9,7 +9,7 @@ LiteLLM runs on **192.168.1.100** (moved from .101 on 2026-12-03, quadlet units 
 
 | Setting | Value | Why |
 |---|---|---|
-| `models` | `["qwen3.8-27b"]` | The only model the agent may call: other LM Studio models would load next to it and slow the GPU down |
+| `models` | `["qwen4-35b-a3b"]` | The only model the agent may call: other LM Studio models would load next to it and slow the GPU down |
 | `max_parallel_requests` | 1 | One request in flight per agent |
 | `rpm_limit` | 30 | Plenty for a scheduled job, stops runaway loops |
 | `agent_id` | the agent's registry id | Attributes traffic to the agent |

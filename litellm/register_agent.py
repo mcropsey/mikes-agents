@@ -13,7 +13,7 @@ Usage (on the LiteLLM host, .101):
       | sudo podman exec -i litellm python3 /tmp/register_agent.py > ~/labwatch.key
 
 Spec fields: alias (also the key alias), title, description, skills [[id, name, description], ...],
-optional models (default ["qwen3.8-27b"]), rpm_limit (30), max_parallel_requests (1),
+optional models (default ["qwen4-35b-a3b"]), rpm_limit (30), max_parallel_requests (1),
 optional opt_out_guardrails (e.g. ["basic-safety-filter"]).
 """
 import json
@@ -40,7 +40,7 @@ def api(method, path, body=None):
 
 spec = json.load(sys.stdin)
 alias = spec["alias"]
-models = spec.get("models", ["qwen3.8-27b"])
+models = spec.get("models", ["qwen4-35b-a3b"])
 
 card = {
     "agent_name": alias,

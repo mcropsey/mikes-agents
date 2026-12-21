@@ -86,7 +86,7 @@ def run_agent(persona: str, key_env: str, system: str, task: str, mcp: MCPClient
     tools = tool_schema(mcp.list_tools())
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
     for _ in range(max_rounds):
-        resp = agent.client.chat.completions.create(model=os.environ.get("MODEL", "qwen3.8-27b"),
+        resp = agent.client.chat.completions.create(model=os.environ.get("MODEL", "qwen4-35b-a3b"),
                                                     messages=messages, tools=tools, temperature=0.3, max_tokens=4000,
                                                     user=f"agentdemo-{persona}")
         agent.calls += 1

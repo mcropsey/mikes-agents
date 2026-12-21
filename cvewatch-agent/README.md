@@ -9,7 +9,7 @@ something is affected or possibly affected**; quiet days produce a saved report 
 
 ```
 NVD API (pubStartDate..now) ─┐
-CISA KEV (recent additions) ─┼─► pre-filter by product name ─► group by lab product ─► LiteLLM / qwen3.8-27b
+CISA KEV (recent additions) ─┼─► pre-filter by product name ─► group by lab product ─► LiteLLM / qwen4-35b-a3b
 latest.json inventory ───────┘     (packages, containers,        (worst 6 CVEs per        judges each group:
   + Rocky advisories (CVE→fix)      k8s images, kernel)           product, ≤15 groups)    affected / possibly /
                                                                                            not_affected

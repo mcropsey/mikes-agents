@@ -279,7 +279,7 @@ def build_edges(snap, comps, by_cg, port_map, unit_alias, adhoc_by_comm, names) 
     def ext(ip, port):
         eid = f"ext/{ip}:{port}"
         if eid not in comps:
-            label = {"192.168.1.194:1234": "LM Studio (qwen3.8-27b, RTX 5090)"}.get(
+            label = {"192.168.1.194:1234": "LM Studio (qwen4-35b-a3b, RTX 5090)"}.get(
                 f"{ip}:{port}", f"{ip}:{port}" + (" (reserved, not mapped)" if ip in excluded else ""))
             comps[eid] = {"id": eid, "host": "", "hosts": [], "kind": "external", "name": label,
                           "detail": f"{ip}:{port}", "state": "", "baseline": False}

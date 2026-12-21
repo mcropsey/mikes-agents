@@ -12,7 +12,7 @@ from pathlib import Path
 from openai import OpenAI
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://192.168.1.100:4000/v1")
-MODEL = os.environ.get("MODEL", "qwen3.8-27b")
+MODEL = os.environ.get("MODEL", "qwen4-35b-a3b")
 SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASS = os.environ.get("SMTP_PASS", "").replace(" ", "")
 MAIL_TO = os.environ.get("MAIL_TO", "mcropsey@gmail.com")
@@ -38,7 +38,7 @@ LAB_HOSTS = """\
 192.168.1.75  rk1               Raspberry Pi 5, microk8s node
 192.168.1.76  rk2               Raspberry Pi 5, microk8s node
 192.168.1.77  rk3               Raspberry Pi 5, microk8s worker node (joined 2026-12-03; was rk4 @ .78)
-192.168.1.194 (GPU box)         LM Studio on an RTX 5090 serving qwen3.8-27b (not monitored)"""
+192.168.1.194 (GPU box)         LM Studio on an RTX 5090 serving qwen4-35b-a3b (not monitored)"""
 
 
 class Agent:
@@ -69,7 +69,7 @@ class Agent:
         return resp.choices[0]
 
     def ask_json(self, system: str, user: str) -> dict:
-        """One question, JSON answer. qwen3.8's reasoning counts against max_tokens, so retry once if cut off."""
+        """One question, JSON answer. the model's reasoning counts against max_tokens, so retry once if cut off."""
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         for attempt in (1, 2):
             choice = self._chat(messages)

@@ -15,7 +15,7 @@ Every **day at 06:45** it emails a prioritised "what to update and why" plan for
 latest.json ──► per-host summary + advisories merged across hosts ─┐
               └► each running image ─HEAD /v2/<repo>/manifests/<tag>─► registry digest vs local RepoDigests
                                                                      │
-                                         LiteLLM / qwen3.8-27b ◄─────┘  → priorities (critical..low) with
+                                         LiteLLM / qwen4-35b-a3b ◄─────┘  → priorities (critical..low) with
                                                                           commands, hosts, notes, order
                                          └─► HTML report + email
 ```
