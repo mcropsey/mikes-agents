@@ -4,7 +4,7 @@ Runs INSIDE the litellm container so the master key never leaves it. Reads a JSO
 the new key on stdout (redirect it straight into a mode-600 file; never echo it). Re-running replaces
 the agent's key (old key with the same alias is deleted) and updates the agent card.
 
-Usage (on the LiteLLM host, .101):
+Usage (on the LiteLLM host, .100):
     umask 077
     sudo podman cp register_agent.py litellm:/tmp/register_agent.py
     echo '{"alias": "labwatch-agent", "title": "Lab Health Watch (labwatch-agent)",

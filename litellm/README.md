@@ -53,7 +53,7 @@ themselves do **no** guardrailing of their own — everything is enforced at the
 
 LiteLLM reports its own metrics to the lab Prometheus/Grafana; nothing custom in between.
 
-- **Enabled** in `/opt/litellm/config.yaml` on `.101`:
+- **Enabled** in `/opt/litellm/config.yaml` on `.100`:
   ```yaml
   litellm_settings:
     callbacks: ["prometheus"]                 # LiteLLM's native Prometheus integration (not license-gated in v1.104.0)
@@ -80,7 +80,7 @@ covers *effectiveness* (does it catch bad prompts).
 creates or updates the registry entry, replaces any existing key with that alias, and prints the new key.
 
 ```bash
-# on .101
+# on .100
 umask 077
 sudo podman cp register_agent.py litellm:/tmp/register_agent.py
 cat > /tmp/spec.json <<'EOF'

@@ -2,7 +2,7 @@
 
 Small, scheduled AI agents for the Cropsey home lab. They all run on **192.168.1.98** (hv-rocky-linux-1)
 as podman containers started by systemd timers. They reach the local LLM (**qwen4-35b-a3b** in LM Studio on an
-RTX 5090) only through the **LiteLLM** gateway on .101, and they email their reports through Gmail.
+RTX 5090) only through the **LiteLLM** gateway on .100, and they email their reports through Gmail.
 
 | Agent | What it does | Schedule (America/Chicago) | Manual run on .98 |
 |---|---|---|---|
@@ -47,7 +47,7 @@ flowchart LR
   INV -->|ssh + sudo -n| HOSTS[lab hosts .75 .76 .85 .98-.105]
   SM -->|ssh + sudo -n| HOSTS
   SM -->|git push| GH[(github cropsey-lab/service-map)]
-  SN & LW & CW & PW & SM -->|/v1/chat/completions, own key each| LL[LiteLLM :4000 on .101]
+  SN & LW & CW & PW & SM -->|/v1/chat/completions, own key each| LL[LiteLLM :4000 on .100]
   LL -->|qwen4-35b-a3b only| LMS[LM Studio on .194, RTX 5090]
   SN -->|RSS + KEV| NET[(internet feeds)]
   CW -->|NVD API + KEV| NET
@@ -59,7 +59,7 @@ flowchart LR
  05:30 labinventory ──ssh──► 11 lab hosts ──► /opt/labagents/data/inventory/latest.json
  05:40 servicemap   ──ssh──► Grafana's hosts ──► LLM labels ──► :9440 page + Grafana + GitHub
  06:00 secnews  ─┐
- 06:15 labwatch ─┼─► LiteLLM (.101:4000) ──► LM Studio qwen4-35b-a3b (.194, RTX 5090)
+ 06:15 labwatch ─┼─► LiteLLM (.100:4000) ──► LM Studio qwen4-35b-a3b (.194, RTX 5090)
  06:30 cvewatch ─┤        one virtual key + agent-registry entry per agent
  06:45 patchwatch┘       (agentdemo uses two keys; llmredteam uses two)
  06:50 llmredteam (Sun)  guardrail eval
@@ -108,10 +108,10 @@ from the footer of the cropseyit.com page on rasp5). In Grafana: *Agent Lab · D
 
 Prerequisites on .98: Rocky 9, rootful podman, `sudo`, passwordless SSH from `mcropsey` to every lab host
 with `sudo -n` there (labinventory and servicemap need that). For servicemap's GitHub publishing: a clone of
-`cropsey-lab` at `~/cropsey-lab` that can push (HTTPS token in `~/.git-credentials`). On .101: LiteLLM in the `litellm` podman container.
+`cropsey-lab` at `~/cropsey-lab` that can push (HTTPS token in `~/.git-credentials`). On .100: LiteLLM in the `litellm` podman container.
 A Gmail app password (https://myaccount.google.com/apppasswords, needs 2-Step Verification).
 
-1. **LiteLLM keys** (on .101): see [litellm/README.md](litellm/README.md). One key per agent.
+1. **LiteLLM keys** (on .100): see [litellm/README.md](litellm/README.md). One key per agent.
 2. **secnews**: see [secnews-agent/README.md](secnews-agent/README.md).
 3. **Shared lab-agents image + env**: see [lab-agents-common/README.md](lab-agents-common/README.md).
 4. **labinventory**, then **labwatch**, **cvewatch**, **patchwatch**: see each folder's README.

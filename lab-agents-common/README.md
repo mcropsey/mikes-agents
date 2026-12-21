@@ -32,7 +32,7 @@ The image's `labagents` package is `common.py` plus each agent's module copied n
 sudo podman build -t localhost/labagents:latest -f /opt/labagents/app/Containerfile /opt/labagents/app
 ```
 
-Containers run with `--network host` (Prometheus/Loki/Alertmanager on .98 and LiteLLM on .101 are reached
+Containers run with `--network host` (Prometheus/Loki/Alertmanager on .98 and LiteLLM on .100 are reached
 directly) and bind-mount `/opt/labagents/data` at `/data` with `:z` (shared SELinux label, because
 labinventory on the host and several containers use the same directory).
 

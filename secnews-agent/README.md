@@ -11,7 +11,7 @@ emails it to mcropsey@gmail.com. It can also be run by hand at any time.
 ## Architecture
 
 ```
- .98 hv-rocky-linux-1                     .101 hv-rocky-linux-4           .194 (RTX 5090)
+ .98 hv-rocky-linux-1                     .100 hv-rocky-linux-3           .194 (RTX 5090)
  ┌──────────────────────────┐             ┌──────────────────────┐        ┌───────────────────┐
  │ secnews.timer (06:00)    │             │ LiteLLM :4000        │        │ LM Studio :1234   │
  │   └ secnews.service      │  HTTP POST  │  key: secnews-agent  │  HTTP  │  qwen/qwen4-35b-a3b │
@@ -85,7 +85,7 @@ systemctl list-timers secnews.timer    # next scheduled run
 Edit with `sudo vi /opt/secnews/secnews.env`; changes apply to the next run (no rebuild needed).
 If `SMTP_PASS` is empty, runs still save the report and skip the email.
 
-## LiteLLM setup (on .101)
+## LiteLLM setup (on .100)
 
 - **Virtual key** `secnews-agent`: `models: ["qwen4-35b-a3b"]`, `max_parallel_requests: 1`, `rpm_limit: 30`,
   metadata tag `secnews`. Restricting the model means the agent can never make LM Studio load a second model
@@ -115,7 +115,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now secnews.timer
 secnews --no-email   # test
 ```
 
-LiteLLM key (on .101), if recreating: see [../litellm/README.md](../litellm/README.md) (spec for
+LiteLLM key (on .100), if recreating: see [../litellm/README.md](../litellm/README.md) (spec for
 `secnews-agent` is in the table there). Put the key into `LITELLM_API_KEY` in `/opt/secnews/secnews.env`.
 
 To change the code: edit `/opt/secnews/app/secnews.py`, then rebuild the image (the `podman build` line above).

@@ -37,7 +37,7 @@ Docker Hub pull limits), and compares it with the `RepoDigests` / k8s `imageID` 
 ## What the model is told
 
 Prioritise Critical/Important advisories and known-exploited issues, then internet-facing or shared services
-(LiteLLM .101, Kong .100, Cloudflare ingress .99, Twingate .85), then the rest. Group hosts that need the same
+(.100 infra: Cloudflare tunnel, Kong, LiteLLM, Jenkins; Twingate .85), then the rest. Group hosts that need the same
 thing, mention reboots after kernel updates, suggest pinning `:latest` images, and give concrete commands.
 The vulnerable demo apps (crAPI, Juice Shop, VAmPI, DVGA) are intentionally vulnerable, so it notes their age
 but doesn't recommend "fixing" them.
