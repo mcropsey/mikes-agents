@@ -89,3 +89,10 @@ If `patchwatch.service` fails, auto-patching does not start. The drop-in `patchw
 `/etc/systemd/system/patchwatch.service.d/20-failure-mail.conf`) then starts `patchwatch-failure-mail.service`, which
 runs `/usr/local/sbin/patchwatch-failure-mail`. It emails the log and whether the LLM and LiteLLM are up, without using
 the LLM. Preview it with `sudo patchwatch-failure-mail --print`. It cannot alert if `.98` itself is off.
+
+## Tools (2026-12-22)
+
+Before writing the plan the model verifies with live tools: `host_status`, `list_security_updates`, `package_version`,
+`advisories_for_cve`, `kev_lookup`, `nvd_cve`, and `check_image` (registry digest). Read-only; the unit and wrapper mount
+`~/.ssh` read-only. `--max-tools N` caps the rounds (default 10). The plan is then applied by the model in
+[patchrun](../patchrun-agent/).

@@ -112,3 +112,8 @@ The stat and table panels read Prometheus job `servicemap` in `/opt/monitoring/p
 | Change which hosts are skipped | `SERVICEMAP_EXCLUDE` (default `192.168.1.77,192.168.1.78`: rk3/rk4 are reserved) |
 
 `publish` refuses to run if `~/cropsey-lab/service-map/` has uncommitted edits, and commits only that folder.
+
+## Tools (2026-12-22)
+
+When labelling new components the model can inspect them on their host: `service_details`, `listening_ports`,
+`list_services` (read-only, up to 4 rounds per batch). The container step mounts `~/.ssh` read-only for this.

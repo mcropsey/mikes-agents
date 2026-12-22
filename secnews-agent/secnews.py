@@ -94,45 +94,117 @@ def fetch(client, hours):
             seen.add(key)
             unique.append(a)
 
-    kev = []
+    kev, kev_all = [], []
     try:
         resp = get(client, KEV_URL)
         resp.raise_for_status()
         since = (dt.date.today() - dt.timedelta(days=max(1, hours // 24 + 1))).isoformat()
-        kev = [v for v in resp.json().get("vulnerabilities", []) if v.get("dateAdded", "") >= since]
+        kev_all = resp.json().get("vulnerabilities", [])
+        kev = [v for v in kev_all if v.get("dateAdded", "") >= since]
     except (httpx.HTTPError, ValueError) as e:
         failed.append(f"CISA KEV ({type(e).__name__})")
-    return unique[:MAX_ARTICLES], kev, failed
+    return unique[:MAX_ARTICLES], kev, kev_all, failed
 
 
-def ask_llm(client, articles, kev):
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "fetch_article", "description": "Read the full text of article [n] from the list (first ~4000 chars).",
+        "parameters": {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}}},
+    {"type": "function", "function": {
+        "name": "nvd_cve", "description": "NVD record for a CVE: CVSS score/severity, description, publish date.",
+        "parameters": {"type": "object", "properties": {"cve": {"type": "string"}}, "required": ["cve"]}}},
+    {"type": "function", "function": {
+        "name": "kev_lookup", "description": "Is a CVE in CISA's Known Exploited Vulnerabilities catalog? Returns the entry.",
+        "parameters": {"type": "object", "properties": {"cve": {"type": "string"}}, "required": ["cve"]}}},
+]
+TOOL_NOTE = ("\n\nYou have tools. Before ranking, read the full text of the few articles that might be top stories "
+             "(fetch_article), and check CVE severity / known exploitation (nvd_cve, kev_lookup) for the CVEs you "
+             "rate critical or high. Keep it to a handful of calls.")
+
+
+def run_tool(client, name, args, articles, kev_all):
+    try:
+        if name == "fetch_article":
+            n = int(args.get("n", 0))
+            if not 1 <= n <= len(articles):
+                return f"no article [{n}]"
+            r = client.get(articles[n - 1]["link"])
+            return clean(r.text, 4000) or "empty page"
+        cve = re.sub(r"[^A-Z0-9-]", "", str(args.get("cve", "")).upper())
+        if name == "nvd_cve":
+            r = client.get("https://services.nvd.nist.gov/rest/json/cves/2.0", params={"cveId": cve}, timeout=60)
+            v = (r.json().get("vulnerabilities") or [{}])[0].get("cve", {})
+            m = v.get("metrics", {})
+            sc = next((x[0]["cvssData"] for k in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30") if (x := m.get(k))), {})
+            desc = next((d["value"] for d in v.get("descriptions", []) if d["lang"] == "en"), "")
+            return json.dumps({"id": cve, "published": v.get("published"), "cvss": sc.get("baseScore"),
+                               "severity": sc.get("baseSeverity"), "description": desc[:700]})
+        if name == "kev_lookup":
+            hit = next((x for x in kev_all if x["cveID"] == cve), None)
+            return json.dumps(hit) if hit else f"{cve} is not in CISA KEV"
+        return f"unknown tool {name}"
+    except Exception as e:  # tool errors go back to the model
+        return f"ERROR {type(e).__name__}: {e}"
+
+
+def ask_llm(client, articles, kev, kev_all, max_rounds=8):
     lines = [f"[{i + 1}] {a['source']}: {a['title']}\n{a['summary']}" for i, a in enumerate(articles)]
     kev_lines = [f"- {v['cveID']} {v['vendorProject']} {v['product']}: {v['vulnerabilityName']} "
                  f"(added {v['dateAdded']}, ransomware use: {v.get('knownRansomwareCampaignUse')})" for v in kev]
     prompt = ("ARTICLES:\n\n" + "\n\n".join(lines) +
               "\n\nNEW CISA KEV ENTRIES:\n" + ("\n".join(kev_lines) or "none"))
-    # the model reasons before answering and the reasoning counts against max_tokens (8-12k seen),
-    # so leave plenty of room and retry once if the answer still comes back cut off or empty.
-    for attempt in (1, 2):
+    messages = [{"role": "system", "content": SYSTEM + TOOL_NOTE}, {"role": "user", "content": prompt}]
+    tool_calls = 0
+
+    def chat(with_tools):
+        body = {"model": MODEL, "temperature": 0.2, "max_tokens": 24000, "messages": messages,
+                "metadata": {"tags": ["secnews"]}, "user": "secnews-agent@192.168.1.98"}
+        if with_tools:
+            body["tools"] = TOOLS
         resp = client.post(f"{LITELLM_URL}/chat/completions", timeout=1200,
-                           headers={"Authorization": f"Bearer {LITELLM_KEY}"},
-                           json={"model": MODEL, "temperature": 0.2, "max_tokens": 24000,
-                                 "messages": [{"role": "system", "content": SYSTEM},
-                                              {"role": "user", "content": prompt}],
-                                 "metadata": {"tags": ["secnews"]}, "user": "secnews-agent@192.168.1.98"})
+                           headers={"Authorization": f"Bearer {LITELLM_KEY}"}, json=body)
         resp.raise_for_status()
-        data = resp.json()
-        choice = data["choices"][0]
-        text = re.sub(r"<think>.*?</think>", "", choice["message"]["content"] or "", flags=re.S)
+        return resp.json()["choices"][0]
+
+    def parse(text):
+        text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
         match = re.search(r"\{.*\}", text, re.S)
         if match:
             try:
                 return json.loads(match.group(0))
             except json.JSONDecodeError:
-                pass
-        print(f"attempt {attempt}: unusable reply (finish_reason={choice.get('finish_reason')}, "
-              f"completion_tokens={(data.get('usage') or {}).get('completion_tokens')})", flush=True)
-    raise ValueError(f"no JSON in model reply: {text[:300]!r}")
+                return None
+        return None
+
+    # the model reasons before answering and the reasoning counts against max_tokens (8-12k seen),
+    # so leave plenty of room; tool rounds first, then insist on the JSON answer.
+    for _ in range(max_rounds):
+        choice = chat(True)
+        msg = choice["message"]
+        if not msg.get("tool_calls"):
+            digest = parse(msg.get("content"))
+            if digest is not None:
+                digest["_tool_calls"] = tool_calls
+                return digest
+            messages.append({"role": "assistant", "content": msg.get("content") or ""})
+            messages.append({"role": "user", "content": "Reply now with ONLY the final JSON object."})
+            continue
+        messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": msg["tool_calls"]})
+        for tc in msg["tool_calls"]:
+            tool_calls += 1
+            try:
+                args = json.loads(tc["function"].get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            out = run_tool(client, tc["function"]["name"], args, articles, kev_all)
+            print(f"tool {tc['function']['name']}({json.dumps(args)[:100]}) -> {len(out)} chars", flush=True)
+            messages.append({"role": "tool", "tool_call_id": tc["id"], "content": out[:6000]})
+    messages.append({"role": "user", "content": "Tool budget used up. Reply now with ONLY the final JSON object."})
+    digest = parse(chat(False)["message"].get("content"))
+    if digest is None:
+        raise ValueError("no JSON in model reply after tool loop")
+    digest["_tool_calls"] = tool_calls
+    return digest
 
 
 SEV_COLOR = {"critical": "#b42318", "high": "#d9480f", "medium": "#b08800", "low": "#4a5568"}
@@ -196,12 +268,13 @@ def main():
     started = time.monotonic()
     with httpx.Client(timeout=20, follow_redirects=True,
                       headers={"User-Agent": "Mozilla/5.0 (secnews-digest/1.0)"}) as client:
-        articles, kev, failed = fetch(client, args.hours)
+        articles, kev, kev_all, failed = fetch(client, args.hours)
         print(f"fetched {len(articles)} articles, {len(kev)} KEV entries; failed: {failed or 'none'}", flush=True)
         if not articles and not kev:
             sys.exit("nothing fetched; aborting")
-        digest = ask_llm(client, articles, kev)
-    print(f"LLM done in {time.monotonic() - started:.0f}s: {len(digest.get('stories', []))} stories", flush=True)
+        digest = ask_llm(client, articles, kev, kev_all)
+    print(f"LLM done in {time.monotonic() - started:.0f}s: {len(digest.get('stories', []))} stories, "
+          f"{digest.get('_tool_calls', 0)} tool calls", flush=True)
 
     body = render(digest, articles, kev, failed, today)
     reports = DATA / "reports"

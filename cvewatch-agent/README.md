@@ -81,3 +81,9 @@ cvewatch --no-email
   ran out of the 24k-token output budget.
 - The NVD API is used without a key (5 requests / 30 s). One page of 2000 results covers a normal day; the
   code backs off on 403/429/503.
+
+## Tools (2026-12-22)
+
+The model triages with live tools instead of only the pre-collected data: `package_version`, `advisories_for_cve`,
+`list_security_updates` (over SSH, read-only), `nvd_cve`, `kev_lookup`. The unit and wrapper mount `~/.ssh` read-only
+for this. `--max-tools N` caps the rounds (default 10). See [hosttools.py](../lab-agents-common/labagents/hosttools.py).

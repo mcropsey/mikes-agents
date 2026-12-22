@@ -5,10 +5,11 @@ After=network-online.target
 After=labinventory.service
 
 [Service]
+# SSH key mounted read-only: the model's host tools (labagents/hosttools.py) inspect hosts live.
 Type=oneshot
 # 1) collect over SSH as mcropsey (needs its SSH key), 2) label + render in the labagents image,
 # 3) publish to github.com/mcropsey/cropsey-lab/service-map when the map changed
 ExecStart=/usr/sbin/runuser -u mcropsey -- /usr/bin/python3 /opt/labagents/app/servicemap_collect.py
-ExecStart=/usr/bin/podman run --rm --replace --name servicemap --network host --env-file /opt/labagents/labagents.env -v /opt/labagents/data:/data:z localhost/labagents:latest labagents.servicemap
+ExecStart=/usr/bin/podman run --rm --replace --name servicemap --network host --env-file /opt/labagents/labagents.env -v /opt/labagents/data:/data:z -v /home/mcropsey/.ssh:/root/.ssh:ro,z localhost/labagents:latest labagents.servicemap
 ExecStart=/usr/sbin/runuser -u mcropsey -- /opt/labagents/app/servicemap_publish.sh
 TimeoutStartSec=45min

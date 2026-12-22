@@ -1,9 +1,10 @@
 [Unit]
-Description=Auto-apply security updates from today's patch plan (patchrun-agent)
+Description=Model-driven patching + reboots from today's patch plan (patchrun-agent)
 Wants=network-online.target
 After=network-online.target patchwatch.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/patchrun-auto
-TimeoutStartSec=2h
+# The model reboots hosts one at a time and waits for each (up to ~15 min each).
+TimeoutStartSec=5h

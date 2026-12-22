@@ -20,6 +20,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import hosttools
 from .common import DATA, LAB_HOSTS, MAIL_TO, Agent, e, log, save_report, send_mail
 
 SM = DATA / "servicemap"
@@ -349,6 +350,8 @@ rule_guess). Choose exactly one category for each:
 - app: intentionally vulnerable demo/target apps and their parts (crAPI, Juice Shop, VAmPI, DVGA, mailhog)
 Set "ai": true when the component uses, serves or is an AI/LLM capability, whatever its category.
 "purpose": at most 12 words, plain English, specific to this lab; never invent hosts or versions.
+If a component's name and hints don't make its role clear, inspect it on its host with your tools
+(service_details, listening_ports, list_services) before labelling it. A few calls per batch at most.
 Reply with ONLY JSON: {{"items": [{{"id": "...", "category": "...", "ai": true, "purpose": "..."}}]}}"""
 
 HOST_SYSTEM = f"""You write one-line role summaries for hosts in a home lab.
@@ -361,6 +364,9 @@ lead with the host's purpose from the notes above, then the main things that act
 
 def signature(c: dict) -> str:
     return "|".join(str(c.get(k, "")) for k in ("kind", "name", "image", "detail", "description", "namespace"))[:400]
+
+
+TOOLSET = hosttools.toolset("service_details", "listening_ports", "list_services")
 
 
 def classify(model: dict, agent, reclassify: bool) -> dict:
@@ -389,7 +395,7 @@ def classify(model: dict, agent, reclassify: bool) -> dict:
                             "ports": c.get("ports", [])[:4], "rule_guess": c["category"]}
                            for k, c in ids.items()]
                 try:
-                    res = agent.ask_json(SYSTEM, json.dumps(payload, indent=1))
+                    res = agent.run_tools(SYSTEM, json.dumps(payload, indent=1), *TOOLSET, max_rounds=4)
                     for it in res.get("items", []):
                         c = ids.get(str(it.get("id")))
                         if not c or it.get("category") not in CAT_KEYS:

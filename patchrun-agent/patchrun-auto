@@ -1,7 +1,8 @@
 #!/bin/bash
-# Unattended patchrun: applies SECURITY updates for today's patchwatch plan, no human approval.
+# Unattended patchrun: hands today's patchwatch plan to the model, which patches the Linux hosts and reboots the
+# ones that need it, one at a time (.98 last, scheduled +5 min). No human approval; Windows hosts are refused.
 # Started by patchrun.service, which patchwatch.service triggers via OnSuccess= after a successful plan.
-# Never reboots (ops/lab-reboots.sh does that). Hosts unreachable in the inventory are skipped.
+# If the model/LiteLLM is down nothing is changed. Hosts unreachable in the inventory are skipped.
 set -euo pipefail
 dir=/opt/labagents/data/reports/patchwatch
 latest=$(ls "$dir"/*.json 2>/dev/null | sort | tail -1)

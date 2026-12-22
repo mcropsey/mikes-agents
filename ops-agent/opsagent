@@ -1,0 +1,8 @@
+#!/bin/bash
+# On-demand lab operator (ops-agent). The model gets every host tool, including reboot and an open shell.
+#   opsagent "why is .101's crAPI restarting? fix it if safe"
+#   opsagent --dry-run "patch the RHCSA hosts and reboot them if needed"
+# Linux hosts only (Windows refused). Live by default; --dry-run makes action tools simulate.
+exec sudo podman run --rm --name opsagent-manual --network host --env-file /opt/labagents/labagents.env \
+  -v /opt/labagents/data:/data:z -v /home/mcropsey/.ssh:/root/.ssh:ro,z \
+  localhost/labagents:latest labagents.opsagent "$@"

@@ -5,6 +5,7 @@ After=network-online.target
 After=labinventory.service
 
 [Service]
+# SSH key mounted read-only: the model's host tools (labagents/hosttools.py) inspect hosts live.
 Type=oneshot
-ExecStart=/usr/bin/podman run --rm --replace --name patchwatch --network host --env-file /opt/labagents/labagents.env -v /opt/labagents/data:/data:z localhost/labagents:latest labagents.patchwatch
+ExecStart=/usr/bin/podman run --rm --replace --name patchwatch --network host --env-file /opt/labagents/labagents.env -v /opt/labagents/data:/data:z -v /home/mcropsey/.ssh:/root/.ssh:ro,z localhost/labagents:latest labagents.patchwatch
 TimeoutStartSec=45min

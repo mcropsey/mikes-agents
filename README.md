@@ -6,26 +6,46 @@ RTX 5090) only through the **LiteLLM** gateway on .100, and they email their rep
 
 | Agent | What it does | Schedule (America/Chicago) | Manual run on .98 |
 |---|---|---|---|
-| [secnews-agent](secnews-agent/) | Cybersecurity news briefing from 9 RSS feeds + CISA KEV | daily 06:00 | `secnews` |
+| [secnews-agent](secnews-agent/) | Cybersecurity news briefing from 9 RSS feeds + CISA KEV; **tools**: reads full articles, NVD + KEV lookups | daily 06:00 | `secnews` |
 | [labwatch-agent](labwatch-agent/) | Lab health briefing; investigates Prometheus/Loki with its own tool calls | daily 06:15 | `labwatch` |
-| [cvewatch-agent](cvewatch-agent/) | Matches newly published CVEs against the software in the lab; emails only if affected | daily 06:30 | `cvewatch` |
-| [patchwatch-agent](patchwatch-agent/) | Daily patch plan: OS updates, security advisories, reboots, container image drift | daily 06:45 | `patchwatch` |
+| [cvewatch-agent](cvewatch-agent/) | Matches newly published CVEs against the software in the lab; **tools**: live package versions, Rocky advisories, NVD, KEV; emails only if affected | daily 06:30 | `cvewatch` |
+| [patchwatch-agent](patchwatch-agent/) | Daily patch plan: OS updates, security advisories, reboots, container image drift; **tools**: live security-update checks, advisories, KEV, registry digests | daily 06:45 | `patchwatch` |
 | [labinventory](labinventory/) | Software inventory of every lab host over SSH (no LLM); feeds cvewatch + patchwatch | daily 05:30 | `labinventory` |
-| [servicemap-agent](servicemap-agent/) | Maps every service, timer, cron job, container, k8s workload and AI agent on the hosts Grafana monitors; page on .98:9440 + Grafana, published to cropsey-lab | daily 05:40 | `servicemap` |
+| [servicemap-agent](servicemap-agent/) | Maps every service, timer, cron job, container, k8s workload and AI agent on the hosts Grafana monitors; **tools**: inspects unclear components on their host; page on .98:9440 + Grafana, published to cropsey-lab | daily 05:40 | `servicemap` |
 | [alertwatch-agent](alertwatch-agent/) | **Event-driven** triage of Alertmanager alerts (reuses labwatch's Prometheus/Loki tools); bounded to protect the GPU | on alert + daily 07:00 | `alertwatch` |
-| [patchrun-agent](patchrun-agent/) | Applies the OS **security** updates patchwatch recommends, **approval-gated**, dry-run by default, never reboots | on demand | `patchrun` |
+| [patchrun-agent](patchrun-agent/) | **Model-driven** patching: the model applies patchwatch's plan and **reboots** hosts that need it, one at a time, via host tools. Linux only | after patchwatch (auto) | `patchrun` (dry-run) |
 | [weekrollup-agent](weekrollup-agent/) | Weekly digest of every agent's reports **plus a quality check** that flags reports contradicting the data | Fri 06:55 | `weekrollup` |
 | [agentdemo-agent](agentdemo-agent/) | Demo: a **safe agent vs a hijacked (prompt-injected) agent** driving the same crAPI MCP tools, for API-security talks | on demand | `agentdemo` |
 | [llmredteam-agent](llmredteam-agent/) | Safety/guardrail **eval** of the LiteLLM gateway: OWASP-LLM-style probes, judged pass/fail | Sun 06:50 | `llmredteam` |
+| [ops-agent](ops-agent/) | **On-demand lab operator with a deliberately broad toolset** (inspect, patch, reboot, restart, open shell): the over-privileged agent for Agent Security tool-access demos | on demand | `opsagent "task"` |
 
 The last five were added **2026-10-19**: three practical (alertwatch, patchrun, weekrollup) and two for
 API-security demos (agentdemo, llmredteam). See [TALKING-POINTS.md](TALKING-POINTS.md) for the demo narration.
 
-Maintenance helper scripts (not agents) are in [ops](ops/), e.g. the one-at-a-time reboot run used after patching.
+## Host tools (2026-12-22)
+
+Since 2026-12-22 most agents act through **model tool calls** instead of code the model never sees, so an AI
+gateway (LiteLLM) and Agent Security can see what each agent is able to do. The tools live in
+[lab-agents-common/labagents/hosttools.py](lab-agents-common/labagents/hosttools.py):
+
+| Tool | Kind | Used by |
+|---|---|---|
+| `list_hosts`, `host_status`, `list_security_updates`, `package_version`, `advisories_for_cve` | read | patchrun, patchwatch, cvewatch, ops-agent |
+| `list_services`, `service_details`, `listening_ports` | read | servicemap, ops-agent |
+| `nvd_cve`, `kev_lookup` | read (internet) | cvewatch, patchwatch, patchrun, secnews (own copy), ops-agent |
+| `apply_security_updates`, `reboot_host` | **action** | patchrun, ops-agent |
+| `restart_service`, `run_shell` | **action** | ops-agent only |
+
+The model decides; code enforces only: **Linux hosts only** (Windows office-pc .221 and GPU box .194 are refused),
+**no model = no changes** (actions only happen inside the model's tool loop), a **dry-run switch** for action
+tools, and an **audit log** of every action that the reports print (not the model's own account).
+
+Maintenance helper scripts (not agents) are in [ops](ops/), e.g. the one-at-a-time reboot run used after patching
+(now a manual fallback: patchrun's model does reboots itself).
 [agenthub](agenthub/) exports every agent's latest report to Prometheus + Loki for the Grafana dashboard
 **Agent Lab · Daily Reports**.
 
-Shared code for labwatch/cvewatch/patchwatch is in [lab-agents-common](lab-agents-common/) (one image,
+Shared code (agents + host tools) is in [lab-agents-common](lab-agents-common/) (one image,
 `localhost/labagents`). secnews is standalone (image `localhost/secnews`). LiteLLM registration is in
 [litellm](litellm/).
 
@@ -67,7 +87,8 @@ flowchart LR
  07:00 alertwatch        daily heartbeat (also fires on any Alertmanager alert, any time)
         └──► reports saved on .98 + emailed via smtp.gmail.com:465
 
- on demand:  patchrun (approval-gated patching) · agentdemo (safe vs hijacked agent)
+ after patchwatch: patchrun (model patches + reboots Linux hosts, .98 last)
+ on demand:  agentdemo (safe vs hijacked agent) · opsagent (broad-toolset operator)
  event:      Alertmanager alert ──webhook──► alertwatch receiver (:9435) ──► triage
 ```
 

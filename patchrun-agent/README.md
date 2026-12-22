@@ -1,42 +1,45 @@
 # patchrun-agent
 
-Part of [mikes-agents](../README.md). Applies the OS security updates that [patchwatch](../patchwatch-agent/)
-recommends, **with human approval**. patchwatch writes the plan; patchrun carries it out, conservatively.
+Part of [mikes-agents](../README.md). **Model-driven patching.** [patchwatch](../patchwatch-agent/) writes the
+plan; patchrun gives that plan to the model together with host tools, and **the model decides** what to patch, in
+which order, and which hosts to reboot. Rewritten 2026-12-22 (before that the patching was deterministic code and
+the model only wrote the summary, so an AI gateway never saw what the agent could do).
 
-## Safety model
+## Tools the model gets
 
-- **Dry-run by default.** With no `--approve`, patchrun only *simulates* on every host
-  (`dnf check-update --security` / `apt-get -s upgrade`, `-security` pocket only) and reports what would change. Nothing is modified.
-- **Approval is tied to the plan.** `--approve <token>` actually applies. The token is derived from the latest
-  patchwatch report id, so an approval only matches the plan it was issued for — a newer patchwatch plan needs
-  a new token. Run a dry-run to see the current token.
-- **Security updates only** unless `--all`. It **never reboots** (that's [ops/lab-reboots.sh](../ops/)), but it
-  reports which hosts now need one.
-- **How each OS is patched:** Rocky uses `dnf update --security`. Ubuntu uses its own `unattended-upgrade`, so each
-  host's `Allowed-Origins` applies (the Pis also allow `noble-updates`). Until 2026-12-21 the apt path installed
-  *every* pending update, and a failed install was not reported as an error; both are fixed.
-- The intentionally-vulnerable lab containers (crAPI/Juice Shop/VAmPI/DVGA) are never touched — this patches
-  host OS packages only.
+From [hosttools.py](../lab-agents-common/labagents/hosttools.py): `list_hosts`, `host_status`,
+`list_security_updates`, `advisories_for_cve`, `kev_lookup` (read) and **`apply_security_updates`**,
+**`reboot_host`** (action). `reboot_host` reboots one host, waits for SSH (15 min max), then reports kernel,
+failed units and containers; for .100 it also waits for LiteLLM to answer again. For .98 (where the agents run)
+it schedules `shutdown -r +5` so the report still goes out.
 
-Hosts, order (least-critical first, `.98` last) and OS come from the latest labinventory. After the run the
-model writes a plain-English result summary.
+## What code still enforces
+
+- **Linux only.** office-pc (.221) and the GPU box (.194) are Windows and refused, as is any non-Linux host.
+- **No model, no changes.** Every change is a model tool call; if LiteLLM or LM Studio is down, nothing happens.
+- **Dry-run by default.** Without `--approve` the action tools only describe what they would do.
+  `--approve <token>` (derived from the latest patchwatch report id) makes them real.
+- **Audit log.** The report's *Actions* table comes from the tools' own log, not the model's summary.
+- The prompt asks for: least-critical hosts first, one reboot at a time, stop if a host fails or doesn't come
+  back, .100 (tunnel/Kong/LiteLLM) late, .98 last. Those are instructions to the model, not code.
 
 ## Run
 
 ```bash
-patchrun                       # dry-run on all hosts; prints the approval token
-patchrun --approve <token>     # apply security updates to every host in the plan
-patchrun --approve <token> --all --hosts 192.168.1.103,192.168.1.104
+patchrun                       # dry-run: the model walks the plan, tools simulate; prints the token
+patchrun --approve <token>     # live: the model patches and reboots
+patchrun --approve <token> --hosts 192.168.1.99,192.168.1.91   # limit the hosts the tools accept
 ```
 
 **Scheduled (unattended), since 2026-12-03:** `patchwatch.service` has the drop-in
 `/etc/systemd/system/patchwatch.service.d/10-patchrun.conf` (source: `../patchwatch-agent/patchwatch-onsuccess.conf`)
 with `OnSuccess=patchrun.service`. After each successful daily 06:45 patchwatch plan, `patchrun.service` runs
-`/usr/local/sbin/patchrun-auto` (source: `patchrun-auto`), which applies that plan's security updates with its token,
-with no human approval. It refuses a plan not dated today, and it never reboots.
+`/usr/local/sbin/patchrun-auto` (source: `patchrun-auto`), which runs patchrun live with that plan's token, with no
+human approval. It refuses a plan not dated today. Since 2026-12-22 that run **includes reboots** chosen by the
+model; `TimeoutStartSec` is 5h to allow for them.
 
 To stop auto-patching: `sudo rm /etc/systemd/system/patchwatch.service.d/10-patchrun.conf && sudo systemctl daemon-reload`.
-Logs: `journalctl -u patchrun.service --since today`. Manual runs (below) still work as before.
+Logs: `journalctl -u patchrun.service --since today`.
 
 ## Requirements
 
@@ -46,8 +49,8 @@ host (same as labinventory/servicemap).
 
 ## LiteLLM
 
-Key `PATCHRUN_KEY`, alias `patchrun-agent`, opted out of `basic-safety-filter`. Used only for the post-run
-summary; execution itself is deterministic. See [litellm/](../litellm/).
+Key `PATCHRUN_KEY`, alias `patchrun-agent`. Every tool call goes through LiteLLM, so the gateway (and Agent
+Security reading it) sees the agent's tools, including `apply_security_updates` and `reboot_host`. See [litellm/](../litellm/).
 
 ## Reports & Grafana
 

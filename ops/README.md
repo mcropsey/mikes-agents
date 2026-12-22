@@ -15,3 +15,6 @@ sudo systemd-run --uid=mcropsey --setenv=HOME=/home/mcropsey --unit=lab-reboots 
 
 Needs passwordless SSH + `sudo -n` from mcropsey@.98 to each host. Log: `~/patching/<date>/reboots.log`.
 The patching itself was done by hand (`dnf update --security`, apt `-security` pocket); patchwatch only reports.
+
+**2026-12-22:** reboots after patching are now done by patchrun's model (`reboot_host` tool), one host at a time,
+.98 last. `lab-reboots.sh` stays as a manual fallback.

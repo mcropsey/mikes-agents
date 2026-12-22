@@ -14,6 +14,7 @@ from collections import defaultdict
 
 import httpx
 
+from . import hosttools
 from .common import LAB_HOSTS, MAIL_TO, Agent, card, e, load_inventory, log, page, save_report, send_mail, table
 
 SEV_RANK = {"Critical": 0, "Important": 1, "Moderate": 2, "Low": 3}
@@ -35,6 +36,11 @@ then the rest. Group hosts that need the same thing. Mention reboots after kerne
 sensor) and suggest an order. Be concrete: give the commands (dnf update / apt upgrade / podman pull + recreate / docker compose pull + up -d).
 The vulnerable-app containers on .101 (crAPI, Juice Shop, VAmPI, DVGA, VNotes) are intentionally vulnerable: don't recommend
 "fixing" them, only note if they're very old.
+
+You have read-only tools. Before writing the plan, use them to verify what matters most (a handful of calls):
+confirm live pending security updates on the hosts you rank highest, check whether a critical CVE is in CISA
+KEV or already fixed by an installed advisory, and re-check a container image's registry status if unsure.
+The plan you write is applied automatically by patchrun-agent right after you finish.
 
 Reply with ONLY this JSON:
 {{"headline": "one sentence",
@@ -79,6 +85,15 @@ def remote_digest(client: httpx.Client, ref: str) -> str:
     if r.status_code != 200:
         raise RuntimeError(f"HTTP {r.status_code}")
     return r.headers.get("docker-content-digest", "")
+
+
+def check_image(image: str) -> str:
+    """Tool: does the registry tag now point at a different build than what the lab runs?"""
+    with httpx.Client(timeout=20, follow_redirects=True) as client:
+        try:
+            return f"{image}: registry digest {remote_digest(client, image)}"
+        except Exception as ex:
+            return f"{image}: registry check failed ({ex})"
 
 
 def check_images(inv: dict) -> list:
@@ -199,6 +214,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-email", action="store_true")
     ap.add_argument("--to", default=MAIL_TO)
+    ap.add_argument("--max-tools", type=int, default=10, help="max tool-calling rounds (default 10)")
     args = ap.parse_args()
 
     inv, inv_warn = load_inventory()
@@ -210,7 +226,13 @@ def main():
     agent = Agent("patchwatch-agent")
     payload = {"hosts": hosts, "security_advisories": advs[:60],
                "images": [{k: v for k, v in i.items() if k != "local_digests"} for i in images]}
-    result = agent.ask_json(SYSTEM, json.dumps(payload, indent=1))
+    hosttools._INV.update(inv)
+    schemas, handlers = hosttools.toolset("host_status", "list_security_updates", "package_version",
+                                          "advisories_for_cve", "kev_lookup", "nvd_cve")
+    schemas.append(hosttools._fn("check_image", "Current registry digest for an image reference (compare with the "
+                                 "local digest to see if a newer build exists).", {"image": {"type": "string"}}, ["image"]))
+    handlers["check_image"] = check_image
+    result = agent.run_tools(SYSTEM, json.dumps(payload, indent=1), schemas, handlers, max_rounds=args.max_tools)
     log(f"{len(result.get('priorities', []))} priorities")
 
     footer = agent.footer(f"inventory {inv['collected_at']}" + (f" ({inv_warn})" if inv_warn else ""))

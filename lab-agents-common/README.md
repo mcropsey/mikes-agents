@@ -25,7 +25,9 @@ The image's `labagents` package is `common.py` plus each agent's module copied n
     ├── common.py            <- lab-agents-common/labagents/
     ├── labwatch.py          <- labwatch-agent/
     ├── cvewatch.py          <- cvewatch-agent/
-    └── patchwatch.py        <- patchwatch-agent/
+    ├── patchwatch.py        <- patchwatch-agent/
+    ├── hosttools.py         host tools for the models (Linux-only, dry-run switch, audit log)
+    └── opsagent.py          ops-agent (on demand, every tool)
 ```
 
 ```bash

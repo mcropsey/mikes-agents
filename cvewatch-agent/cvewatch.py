@@ -19,6 +19,7 @@ import time
 
 import httpx
 
+from . import hosttools
 from .common import DATA, LAB_HOSTS, MAIL_TO, Agent, card, e, load_inventory, log, page, save_report, send_mail, table
 
 NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0"
@@ -66,6 +67,9 @@ product, with the installed versions and where they run. For each GROUP decide w
 Rocky/RHEL packages carry backported fixes, so an upstream version number alone is weak evidence: if a
 "rocky_fix_available" advisory is listed, say so and recommend the dnf update. KEV = known exploited, rate it up.
 Keep text short: this is a triage list, not an essay.
+You have read-only tools: use them to settle "possibly" cases instead of guessing - check the installed
+version on a host, whether a Rocky advisory already fixes the CVE there, the NVD version ranges, and KEV status.
+A handful of calls; don't re-check what the data already settles.
 
 Reply with ONLY this JSON:
 {{"summary": "2-3 sentences for the owner",
@@ -286,6 +290,7 @@ def main():
     ap.add_argument("--no-email", action="store_true")
     ap.add_argument("--always-email", action="store_true", help="email even when nothing is affected")
     ap.add_argument("--to", default=MAIL_TO)
+    ap.add_argument("--max-tools", type=int, default=10, help="max tool-calling rounds (default 10)")
     args = ap.parse_args()
 
     inv, inv_warn = load_inventory()
@@ -305,7 +310,11 @@ def main():
 
     agent = Agent("cvewatch-agent")
     if cands:
-        result = agent.ask_json(SYSTEM, "Candidate groups:\n" + json.dumps(cands, indent=1))
+        hosttools._INV.update(inv)
+        schemas, handlers = hosttools.toolset("package_version", "advisories_for_cve", "nvd_cve", "kev_lookup",
+                                              "list_security_updates")
+        result = agent.run_tools(SYSTEM, "Candidate groups:\n" + json.dumps(cands, indent=1), schemas, handlers,
+                                 max_rounds=args.max_tools)
     else:
         result = {"summary": "No newly published CVE matched software running in the lab.", "findings": []}
     hits = [f for f in result.get("findings", []) if f.get("verdict") in ("affected", "possibly")]
