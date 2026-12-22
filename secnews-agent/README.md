@@ -158,5 +158,6 @@ To change the code: edit `/opt/secnews/app/secnews.py`, then rebuild the image (
 The model can `fetch_article` (full text of article [n]), `nvd_cve` and `kev_lookup` before ranking stories
 (up to 8 rounds). secnews is standalone, so these tools live in `secnews.py`, not in hosttools.
 
-**Known issue:** the key keeps the `lab-indirect-injection` guardrail, whose `prompt_injection_data_exfiltration`
-category blocks some days' news (e.g. an article mentioning "steal" + "passwords") with HTTP 400, failing the run.
+**Guardrails:** since 2026-12-22 the key is also opted out of `lab-indirect-injection`: its
+`prompt_injection_data_exfiltration` category blocked ordinary security news (an article mentioning "steal" +
+"passwords") with HTTP 400 and failed the run. `lab-secret-redaction` stays on.
