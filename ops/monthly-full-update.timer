@@ -1,0 +1,10 @@
+[Unit]
+Description=First Saturday of the month, 02:00
+
+[Timer]
+OnCalendar=Sat *-*-01..07 02:00:00
+# No catch-up: a missed run must not start rebooting servers during the day.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

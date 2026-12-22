@@ -1,0 +1,9 @@
+[Unit]
+Description=Monthly full dnf update + reboot of the Rocky hosts (.98 last)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/monthly-full-update
+TimeoutStartSec=5h

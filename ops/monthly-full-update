@@ -1,0 +1,219 @@
+#!/usr/bin/python3
+"""Monthly FULL dnf update + reboot of the Rocky hosts, one at a time, .98 (this host) last.
+
+Complements the daily patchrun, which is security-only and misses fixes that ship without advisory data.
+Plain script on purpose: LiteLLM runs on .100, which this job reboots.
+
+  monthly-full-update --check    # change nothing: reachability, pending updates, what would be verified
+  monthly-full-update            # live run (monthly-full-update.timer)
+  monthly-full-update --resume   # after .98's own reboot (monthly-full-update-resume.service)
+
+Rules: unreachable hosts are skipped. Any failure stops the run, so later hosts stay untouched. A host is rebooted
+only if packages changed or a newer kernel is waiting. No new host is started after CUTOFF (daily agents: 05:30).
+"""
+import datetime as dt, fcntl, json, os, smtplib, subprocess, sys, time
+from email.message import EmailMessage
+
+ORDER = ["103", "104", "105", "99", "102", "101", "100", "98"]
+SELF = "98"
+CUTOFF = dt.time(4, 45)
+STATE = "/var/lib/monthly-full-update"
+PENDING = f"{STATE}/pending.json"
+ENV_FILE = "/opt/labagents/labagents.env"
+DNF = ("dnf -y --refresh --setopt=skip_if_unavailable=1 --setopt='*.skip_if_unavailable=1' "
+       "--exclude='noname-sensor*' ")
+# enabled services that are running + running containers: what must be back after the reboot
+SNAP = r"""
+{ for u in $(systemctl list-units --type=service --state=running --no-legend --plain | awk '{print $1}'); do
+    [ "$(systemctl is-enabled "$u" 2>/dev/null)" = enabled ] && echo "service $u"; done
+  systemctl is-active -q docker && docker ps --format 'docker {{.Names}}'
+  command -v podman >/dev/null && podman ps --format 'podman {{.Names}}'; } 2>/dev/null | sort -u
+"""
+PREBOOT = r"""
+sshd -t || exit 1
+k=$(grubby --default-kernel); v=${k#/boot/vmlinuz-}
+[ -s "$k" ] && [ -s "/boot/initramfs-$v.img" ] || { echo "kernel or initramfs missing for $v"; exit 1; }
+[ "$v" = "$(uname -r)" ] && echo SAME-KERNEL || echo "NEW-KERNEL $v"
+"""
+lines = []
+
+
+def log(msg):
+    line = f"{dt.datetime.now():%H:%M:%S} {msg}"
+    print(line, flush=True)
+    lines.append(line)
+
+
+def ssh(h, script, timeout=120):
+    """Run a script as root on a host; returns (rc, output)."""
+    cmd = ["runuser", "-u", "mcropsey", "--", "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+           "-o", "ServerAliveInterval=30", f"192.168.1.{h}", "sudo -n bash -s"]
+    try:
+        p = subprocess.run(cmd, input=script, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 124, f"timed out after {timeout}s"
+
+
+def snap(h):
+    rc, out = ssh(h, SNAP)
+    return {x for x in out.splitlines() if x.split(" ")[0] in ("service", "docker", "podman")}
+
+
+def boot_id(h):
+    rc, out = ssh(h, "cat /proc/sys/kernel/random/boot_id", 20)
+    return out if rc == 0 else ""
+
+
+def verify(h, before, wait=300):
+    """Wait until everything that ran before runs again; returns a problem string or ''."""
+    end = time.time() + wait
+    while True:
+        missing = sorted(before - snap(h))
+        if not missing or time.time() > end:
+            break
+        time.sleep(10)
+    _, info = ssh(h, "cat /etc/rocky-release; uname -r; systemctl --failed --no-legend --plain | awk '{print \"FAILED \"$1}'")
+    log(f".{h}: {' | '.join(info.splitlines())}")
+    return f"not running again: {', '.join(missing)}" if missing else ""
+
+
+def update(h):
+    """dnf update as a transient unit, so a dropped SSH session cannot interrupt it."""
+    logf = f"/var/log/monthly-full-update-{dt.date.today():%Y%m%d}.log"
+    rc, out = ssh(h, f"""
+before=$(rpm -qa | sort | sha256sum)
+systemd-run -q --unit=monthly-dnf --wait --collect -p StandardOutput=file:{logf} -p StandardError=inherit \
+  /bin/sh -c "{DNF} update" </dev/null; rc=$?
+[ $rc -eq 0 ] || {{ tail -15 {logf}; exit $rc; }}
+[ "$before" = "$(rpm -qa | sort | sha256sum)" ] && echo UNCHANGED || echo CHANGED
+grep -E '^(Install|Upgrade|Remove) ' {logf} | tr -s ' ' | paste -sd,
+{PREBOOT}""", 3600)
+    log(f".{h}: update rc={rc}: {' | '.join(out.splitlines()[-15:])}")
+    return rc, ("CHANGED" in out.splitlines() or "NEW-KERNEL" in out)
+
+
+def mail(status):
+    cfg = {}
+    for l in open(ENV_FILE):
+        if "=" in l and not l.lstrip().startswith("#"):
+            k, v = l.strip().split("=", 1)
+            cfg[k] = v.strip("\"'")
+    m = EmailMessage()
+    m["Subject"] = f"Monthly full update [{status}] {dt.date.today()}"
+    m["From"], m["To"] = cfg["SMTP_USER"], cfg.get("MAIL_TO") or cfg["SMTP_USER"]
+    m.set_content("\n".join(lines) + "\n")
+    for attempt in range(5):  # the network may still be settling right after a boot
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+                s.login(cfg["SMTP_USER"], cfg["SMTP_PASS"].replace(" ", ""))
+                s.send_message(m)
+            print("emailed report", flush=True)
+            return
+        except OSError as ex:
+            print(f"mail attempt {attempt + 1} failed: {ex}", flush=True)
+            time.sleep(30)
+    print("report could not be emailed", flush=True)
+
+
+def check():
+    for h in ORDER:
+        if not boot_id(h):
+            log(f".{h}: unreachable, would be skipped")
+            continue
+        rc, out = ssh(h, DNF.replace("-y ", "--assumeno ") + "update 2>&1 | grep -E '^(Install|Upgrade|Remove|Downgrade) "
+                      "|^Nothing to do|^ Problem|^Error' | tr -s ' ' | paste -sd,\n" + PREBOOT, 240)
+        log(f".{h}: {' | '.join(out.splitlines())} | would verify {len(snap(h))} services/containers")
+
+
+def run():
+    skipped = []
+    for h in ORDER:
+        if dt.datetime.now().time() > CUTOFF:
+            log(f"past {CUTOFF:%H:%M}: not starting .{h} or anything after it")
+            return "INCOMPLETE"
+        old = boot_id(h)
+        if not old:
+            log(f".{h}: unreachable, skipped")
+            skipped.append(h)
+            continue
+        before = snap(h)
+        if not before:
+            log(f".{h}: could not list its services, so a reboot could not be verified; stopping here")
+            return "FAILED"
+        log(f".{h}: updating ({len(before)} services/containers to verify)")
+        rc, need = update(h)
+        if rc:
+            log(f".{h}: update FAILED, not rebooted; stopping here")
+            return "FAILED"
+        if not need:
+            log(f".{h}: nothing new, no reboot")
+            continue
+        if h == SELF:
+            with open(PENDING, "w") as f:
+                json.dump({"boot_id": old, "before": sorted(before), "lines": lines, "skipped": skipped}, f)
+            log(".98: rebooting this host; the report is mailed after it is back")
+            subprocess.run(["systemctl", "reboot"], check=True)
+            return None
+        ssh(h, "systemctl reboot", 30)
+        t = time.time()
+        while time.time() - t < 900:
+            time.sleep(8)
+            new = boot_id(h)
+            if new and new != old:
+                break
+        else:
+            log(f".{h}: did NOT come back within 15 min; stopping here")
+            return "FAILED"
+        log(f".{h}: back after {time.time() - t:.0f}s")
+        problem = verify(h, before)
+        if problem:
+            log(f".{h}: {problem}; stopping here")
+            return "FAILED"
+    return f"OK, {len(skipped)} skipped" if skipped else "OK"
+
+
+def resume():
+    with open(PENDING) as f:
+        p = json.load(f)
+    os.rename(PENDING, f"{STATE}/last.json")  # first, so a crash here cannot repeat on every boot
+    lines.extend(p["lines"])
+    if boot_id(SELF) == p["boot_id"]:
+        log(".98: did not actually reboot")
+        return "FAILED"
+    problem = verify(SELF, set(p["before"]))
+    if problem:
+        log(f".98: {problem}")
+        return "FAILED"
+    return f"OK, {len(p['skipped'])} skipped" if p["skipped"] else "OK"
+
+
+def main():
+    if os.geteuid():
+        sys.exit("run as root")
+    if sys.argv[1:] == ["--check"]:
+        return check()
+    if sys.argv[1:] not in ([], ["--resume"]):
+        sys.exit(__doc__)
+    os.makedirs(STATE, exist_ok=True)
+    lock = open(f"{STATE}/lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        if sys.argv[1:]:
+            status = resume()
+        elif subprocess.run(["systemctl", "is-active", "-q", "patchrun.service"]).returncode == 0 or \
+                subprocess.run(["pgrep", "-f", "labagents.patchrun"], capture_output=True).returncode == 0:
+            log("patchrun is running; not starting")
+            status = "FAILED"
+        else:
+            status = run()
+    except Exception as ex:
+        log(f"unexpected error: {type(ex).__name__}: {ex}")
+        status = "FAILED"
+    if status:
+        mail(status)
+        sys.exit(0 if status.startswith("OK") else 1)
+
+
+if __name__ == "__main__":
+    main()

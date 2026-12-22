@@ -1,0 +1,13 @@
+[Unit]
+Description=Verify .98 after its monthly update reboot and mail the report
+ConditionPathExists=/var/lib/monthly-full-update/pending.json
+Wants=network-online.target
+After=network-online.target sshd.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/monthly-full-update --resume
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

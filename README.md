@@ -41,7 +41,8 @@ The model decides; code enforces only: **Linux hosts only** (Windows office-pc .
 tools, and an **audit log** of every action that the reports print (not the model's own account).
 
 Maintenance helper scripts (not agents) are in [ops](ops/), e.g. the one-at-a-time reboot run used after patching
-(now a manual fallback: patchrun's model does reboots itself).
+(now a manual fallback: patchrun's model does reboots itself), and `monthly-full-update`, the first-Saturday full
+`dnf update` + reboot of the Rocky hosts (patchrun is security-only).
 [agenthub](agenthub/) exports every agent's latest report to Prometheus + Loki for the Grafana dashboard
 **Agent Lab · Daily Reports**.
 

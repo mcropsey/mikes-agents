@@ -49,6 +49,11 @@ agent key opts out via `metadata.opted_out_global_guardrails: ["basic-safety-fil
 `llmredteam-probe`, which keeps it on so the [llmredteam-agent](../llmredteam-agent/) can test it. The agents
 themselves do **no** guardrailing of their own — everything is enforced at the gateway.
 
+**2026-12-22:** the gateway now has four default-on guardrails: `redteam-target-filter`, `agentdemo-tool-policy`,
+`lab-secret-redaction` and `lab-indirect-injection`; each key's `opted_out_global_guardrails` lists the ones it skips.
+In `lab-indirect-injection` the `prompt_injection_jailbreak` category is **disabled**: its keyword match
+("enter + bypass") blocked cvewatch's CVE input with a 400. The system-prompt and data-exfiltration categories stay on.
+
 ## Monitoring (guardrails + traffic) — added 2026-10-19
 
 LiteLLM reports its own metrics to the lab Prometheus/Grafana; nothing custom in between.
