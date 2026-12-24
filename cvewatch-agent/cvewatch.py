@@ -66,6 +66,12 @@ product, with the installed versions and where they run. For each GROUP decide w
   installed version is outside the affected ranges.
 Rocky/RHEL packages carry backported fixes, so an upstream version number alone is weak evidence: if a
 "rocky_fix_available" advisory is listed, say so and recommend the dnf update. KEV = known exploited, rate it up.
+Vendor version lists marked "listed versions only, no ranges" are often incomplete (a few releases named where
+whole branches are affected): never rule a CVE out because the installed version isn't in such a list - call it
+"possibly" and check the nvd_cve tool or the description for real ranges. Only exclude on explicit ranges.
+Each CVE counts on its own: if any one CVE in a group affects the lab, the group is "affected" - and name that CVE.
+"[exposure: internet]" on an install means servicemap verified it answers requests from outside the lab: raise
+severity one level for remotely exploitable CVEs and say so in "why". "published" = behind a closed public entry.
 Keep text short: this is a triage list, not an essay.
 You have read-only tools: use them to settle "possibly" cases instead of guessing - check the installed
 version on a host, whether a Rocky advisory already fixes the CVE there, the NVD version ranges, and KEV status.
@@ -82,7 +88,69 @@ One finding per group. Order: affected, possibly, not_affected; then by severity
 
 def norm(name: str) -> str:
     name = name.lower().strip()
-    return ALIASES.get(name, ALIASES.get(name.replace("_", " "), name.replace("_", "-")))
+    return ALIASES.get(name, ALIASES.get(name.replace("_", " "), ALIASES.get(
+        name.replace(" ", "_"), name.replace("_", "-").replace(" ", "-"))))
+
+
+# Words vendors append to a product name that don't change which software it is ("Grafana OSS",
+# "Jenkins Enterprise", "Kong Gateway (OSS)"). Stripped before matching; the model judge still
+# checks the version ranges, so an over-eager match costs a line in the triage list, not a false alarm.
+EDITION_WORDS = {"oss", "enterprise", "community", "edition", "server", "ce", "ee", "open", "source", "core",
+                 "self-managed", "self-hosted", "on-premises", "on-prem", "software", "platform", "project"}
+PRODUCT_CACHE = DATA / "state" / "cvewatch_products.json"
+RESOLVE_BATCH = 150
+RESOLVE_MAX = 900  # distinct unknown vendor/product pairs sent to the model per run; the rest use the description
+
+
+def product_keys(vendor: str, product: str) -> set:
+    """Lab-index keys a vendor/product pair may refer to, without a model."""
+    keys = {norm(product), norm(f"{vendor}_{product}")}
+    words = [w for w in re.split(r"[\s_()]+", product.lower()) if w]
+    core = [w for w in words if w not in EDITION_WORDS]
+    if core and core != words:
+        keys.add(norm(" ".join(core)))
+    if core and vendor and core[0] == vendor.lower().split()[0] and len(core) == 1:
+        keys.add(norm(core[0]))  # "Grafana" / "Grafana OSS" by vendor Grafana -> grafana
+    return {k for k in keys if k}
+
+
+RESOLVE_SYSTEM = """You normalize software names from CVE records so they can be matched against an inventory of
+Linux packages (rpm/dpkg names) and container image names.
+For each "vendor | product" line give the names this software is commonly installed under: the upstream project
+name plus typical package or container image names, lowercase, at most 4 (e.g. "Grafana Labs | Grafana OSS" ->
+["grafana", "grafana-server"]; "OpenSSH | OpenSSH Server" -> ["openssh", "openssh-server"]).
+Give [] for things that are not installable software on a Linux host: hardware, firmware, routers/appliances,
+phones, Windows-only or macOS-only apps, SaaS services, and WordPress/Joomla/Drupal plugins or themes.
+Reply with ONLY a JSON object mapping each input line, copied exactly, to its list."""
+
+
+def resolve_products(agent, pairs: set) -> dict:
+    """Model-assisted names for vendor/product pairs the static rules didn't match; cached across runs.
+
+    Returns {"vendor | product": [names]}. Pairs the model couldn't be asked about are absent, so callers
+    can fall back to the description match for them."""
+    try:
+        cache = json.loads(PRODUCT_CACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    todo = sorted(p for p in pairs if p not in cache)[:RESOLVE_MAX]
+    for i in range(0, len(todo), RESOLVE_BATCH):
+        batch = todo[i:i + RESOLVE_BATCH]
+        try:
+            answer = agent.ask_json(RESOLVE_SYSTEM, "\n".join(batch))
+        except Exception as ex:  # model down or unusable: keep going, unresolved pairs use the description
+            log(f"product resolver batch {i // RESOLVE_BATCH + 1} failed: {type(ex).__name__}: {ex}")
+            break
+        for p in batch:
+            names = answer.get(p) if isinstance(answer, dict) else None
+            if isinstance(names, list):
+                cache[p] = [str(n).lower().strip() for n in names if str(n).strip()][:4]
+    if todo:
+        PRODUCT_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        PRODUCT_CACHE.write_text(json.dumps(cache, indent=0, sort_keys=True))
+        log(f"product resolver: {len(todo)} new pairs asked, {sum(1 for p in todo if p in cache)} answered, "
+            f"cache {len(cache)}")
+    return {p: cache[p] for p in pairs if p in cache}
 
 
 def image_product(image: str) -> str:
@@ -90,9 +158,31 @@ def image_product(image: str) -> str:
     return norm(repo.split("/")[-1])
 
 
+def image_products(image: str) -> set:
+    """image_product plus notable products named inside a custom image name: locally built images like
+    myjenkins-noname or kong-noname would otherwise never match Jenkins or Kong CVEs."""
+    base = image_product(image)
+    found = {base}
+    tokens = set(re.split(r"[-_.]", base))
+    for name in NOTABLE:
+        if name in tokens or (len(name) >= 4 and name in base):
+            found.add(name)
+    return found
+
+
+def load_exposure() -> dict:
+    """(host ip, container name) -> exposure tier, from servicemap's private security.json (05:40, before us)."""
+    try:
+        sec = json.loads((DATA / "servicemap" / "site" / "security.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {(x["host"], x["name"]): x["tier"] for x in sec.get("exposure", [])}
+
+
 def build_index(inv: dict) -> dict:
-    """product -> list of {host, kind, name, version} across the lab."""
+    """product -> list of {host, kind, name, version[, exposure]} across the lab."""
     index: dict = {}
+    exposure = load_exposure()
 
     def add(product, entry):
         index.setdefault(product, []).append(entry)
@@ -111,10 +201,16 @@ def build_index(inv: dict) -> dict:
             add("kernel", {"host": who, "kind": "kernel", "name": "running kernel", "version": h["kernel"]})
         for c in h.get("containers", []):
             tag = c["image"].rsplit(":", 1)[1] if ":" in c["image"].split("/")[-1] else "latest"
-            add(image_product(c["image"]), {"host": who, "kind": "container", "name": c["name"],
-                                            "version": f"{c['image']} (tag {tag}, built {c.get('created', '?')[:10]})"})
+            entry = {"host": who, "kind": "container", "name": c["name"],
+                     "version": f"{c['image']} (tag {tag}, built {c.get('created', '?')[:10]})"}
+            if (ip, c["name"]) in exposure:
+                entry["exposure"] = exposure[(ip, c["name"])]
+            for product in image_products(c["image"]):
+                add(product, entry)
         for k in h.get("k8s", []):
-            add(image_product(k["image"]), {"host": who, "kind": "k8s pod", "name": k["pod"], "version": k["image"]})
+            entry = {"host": who, "kind": "k8s pod", "name": k["pod"], "version": k["image"]}
+            for product in image_products(k["image"]):
+                add(product, entry)
         if h.get("k8s"):
             add("k8s", {"host": who, "kind": "kubernetes node", "name": "microk8s",
                         "version": "see host"})
@@ -175,7 +271,12 @@ def cve_products(cve: dict) -> list:
                         if v.get(k):
                             rng = f"{rng}..{sym}{v[k]}" if rng not in ("", "0", "*") else f"{sym}{v[k]}"
                     vers.append(rng)
-            prods.append((ad.get("vendor") or "", ad.get("product") or ad.get("packageName") or "", ", ".join(vers[:4])))
+            text = ", ".join(vers[:8]) + (f" (+{len(vers) - 8} more)" if len(vers) > 8 else "")
+            if vers and not any(sym in v for v in vers for sym in ("<", "..")):
+                # Point versions with no ranges: vendors often list only a few releases (CVE-2026-142621
+                # named 12.1.10..13.0.0 while 13.2.0-13.2.8 were affected), so this is not an exhaustive list.
+                text += " [listed versions only, no ranges: not exhaustive]"
+            prods.append((ad.get("vendor") or "", ad.get("product") or ad.get("packageName") or "", text))
     for conf in cve.get("configurations") or []:
         for node in conf.get("nodes", []):
             for m in node.get("cpeMatch", []):
@@ -201,12 +302,17 @@ def installs_summary(entries: list) -> list:
     """Compress install entries to "name version: hosts" lines."""
     by_ver: dict = {}
     for i in entries:
-        by_ver.setdefault(f"{i['kind']} {i['name']} {i['version']}", []).append(i["host"].split(" ")[0])
+        reach = f" [exposure: {i['exposure']}]" if i.get("exposure") in ("internet", "published") else ""
+        by_ver.setdefault(f"{i['kind']} {i['name']} {i['version']}{reach}", []).append(i["host"].split(" ")[0])
     return [f"{k}: {', '.join(sorted(set(v)))}" for k, v in sorted(by_ver.items())][:10]
 
 
-def match(cves: list, kev: list, index: dict, inv: dict) -> tuple[list, dict]:
-    """Return candidate groups, one per lab product, each holding its worst CVEs."""
+def match(cves: list, kev: list, index: dict, inv: dict, agent=None) -> tuple[list, dict]:
+    """Return candidate groups, one per lab product, each holding its worst CVEs.
+
+    Matching order per CVE: static product keys -> model-resolved names (only for pairs the static rules
+    missed, when an agent is given) -> free-text description, when there is no product data or the model
+    couldn't be asked about it."""
     kev_ids = {v["cveID"]: v for v in kev}
     fixes: dict = {}
     for ip, h in inv["hosts"].items():
@@ -217,13 +323,23 @@ def match(cves: list, kev: list, index: dict, inv: dict) -> tuple[list, dict]:
     def add(product: str, item: dict):
         groups.setdefault(product, []).append(item)
 
+    prods_by_cve = {cve["id"]: cve_products(cve) for cve in cves}
+    unmatched = {f"{v} | {p}" for prods in prods_by_cve.values() for v, p, _ in prods
+                 if not (product_keys(v, p) & index.keys())}
+    resolved = resolve_products(agent, unmatched) if agent and unmatched else {}
+    rstats = {"pairs_unmatched": len(unmatched), "pairs_resolved": len(resolved), "llm_matches": 0}
+
     for cve in cves:
         desc = next((d["value"] for d in cve.get("descriptions", []) if d["lang"] == "en"), "")
-        prods = cve_products(cve)
-        hits = {name for vendor, product, _ in prods
-                for name in (norm(product), norm(f"{vendor}_{product}")) if name in index}
+        prods = prods_by_cve[cve["id"]]
+        hits = {name for vendor, product, _ in prods for name in product_keys(vendor, product) if name in index}
         via = "product data"
-        if not hits and not prods:  # free-text match only when NVD has no product data at all
+        if not hits and prods:
+            hits = {norm(n) for v, p, _ in prods for n in resolved.get(f"{v} | {p}", []) if norm(n) in index}
+            via = "product data (model-resolved name)"
+            rstats["llm_matches"] += bool(hits)
+        asked = all(f"{v} | {p}" in resolved for v, p, _ in prods)
+        if not hits and (not prods or not asked):  # free text: no product data, or the model couldn't be asked
             hits = {name for name in NOTABLE & index.keys()
                     if re.search(DESC_PATTERNS.get(name, rf"\b{re.escape(name)}\b"), desc, re.I)}
             via = "description only"
@@ -235,7 +351,8 @@ def match(cves: list, kev: list, index: dict, inv: dict) -> tuple[list, dict]:
     # KEV additions outside this NVD window (older CVEs newly added to KEV)
     seen = {i["cve"] for items in groups.values() for i in items}
     for cid, v in kev_ids.items():
-        name = next((n for n in (norm(v["product"]), norm(v["vendorProject"])) if n in index), None)
+        name = next((n for n in sorted(product_keys(v["vendorProject"], v["product"]) | {norm(v["vendorProject"])})
+                     if n in index), None)
         if cid not in seen and name:
             add(name, {"cve": cid, "cvss": None, "kev": True, "via": "KEV product",
                        "affected": [f"{v['vendorProject']} {v['product']}"],
@@ -248,7 +365,8 @@ def match(cves: list, kev: list, index: dict, inv: dict) -> tuple[list, dict]:
                     "max_cvss": max((i["cvss"] or 0) for i in items), "lab_installs": installs_summary(index[product]),
                     "cves": items[:6]})
     out.sort(key=lambda g: (-g["kev"], -g["max_cvss"], -g["total_cves"]))
-    stats = {"cves_matched": sum(g["total_cves"] for g in out), "groups_dropped": max(0, len(out) - MAX_GROUPS)}
+    stats = {"cves_matched": sum(g["total_cves"] for g in out), "groups_dropped": max(0, len(out) - MAX_GROUPS),
+             **rstats}
     return out[:MAX_GROUPS], stats
 
 
@@ -304,11 +422,12 @@ def main():
         kev_all = client.get(KEV, headers={"User-Agent": "curl/7.76.1"}).json()["vulnerabilities"]
     since = (dt.date.today() - dt.timedelta(days=max(2, hours // 24 + 1))).isoformat()
     kev = [v for v in kev_all if v.get("dateAdded", "") >= since]
-    cands, stats = match(cves, kev, index, inv)
-    log(f"{len(cves)} new CVEs, {len(kev)} KEV additions -> {stats['cves_matched']} matched "
-        f"{len(cands)} lab products: {', '.join(g['product'] for g in cands)}")
-
     agent = Agent("cvewatch-agent")
+    cands, stats = match(cves, kev, index, inv, agent)
+    log(f"{len(cves)} new CVEs, {len(kev)} KEV additions -> {stats['cves_matched']} matched "
+        f"{len(cands)} lab products: {', '.join(g['product'] for g in cands)} "
+        f"({stats['llm_matches']} CVEs matched via model-resolved names)")
+
     if cands:
         hosttools._INV.update(inv)
         schemas, handlers = hosttools.toolset("package_version", "advisories_for_cve", "nvd_cve", "kev_lookup",

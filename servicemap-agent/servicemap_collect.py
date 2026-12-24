@@ -122,6 +122,50 @@ for u in $svcs; do
   [ -n "$urls" ] && echo "$u $urls"
 done
 
+# --- SSH trust (fingerprints only: key material never leaves the host) ---
+# authorized keys per account, with whether that account can sudo without a password (= root on the host)
+sec sshauth
+for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+  $S test -f "$f" || continue
+  u=$($S stat -c %U "$f")
+  nopw=0; { [ "$u" = root ] || $S -l -U "$u" 2>/dev/null | grep -q NOPASSWD; } && nopw=1
+  $S ssh-keygen -lf "$f" 2>/dev/null | while read -r bits fp rest; do printf '%s\t%s\t%s\t%s\n' "$u" "$nopw" "$fp" "$rest"; done
+done
+# private keys on disk: home dirs, app dirs and container volumes (a key inside an app's data is one RCE away)
+sec privkeys
+$S find /root /home /opt /srv /var/lib/docker/volumes /var/lib/containers/storage/volumes -maxdepth 7 -xdev -type f \
+   -size -16k \( -name 'id_*' -o -name '*.key' -o -name '*.pem' -o -path '*/.ssh/*' -o -name '*_key' \) \
+   ! -name '*.pub' ! -name 'known_hosts*' ! -name 'authorized_keys*' ! -name config 2>/dev/null |
+while read -r f; do
+  $S head -c 64 "$f" 2>/dev/null | grep -q 'PRIVATE KEY' || continue
+  fp=$($S ssh-keygen -lf "$f" 2>/dev/null | awk '{print $2}')
+  printf '%s\t%s\t%s\n' "$f" "${fp:--}" "$($S stat -c %U "$f")"
+done
+
+# --- container privileges: privileged flag, network mode, mount sources (paths only) ---
+sec ctrsec
+for rt in "sudo -n docker" "sudo -n podman" "podman"; do
+  bin=${rt##* }
+  command -v $bin >/dev/null 2>&1 || continue
+  [ "$bin" = docker ] && docker --version 2>/dev/null | grep -qi podman && continue
+  ids=$($rt ps -q 2>/dev/null); [ -n "$ids" ] || continue
+  $rt inspect --format '{{.Name}}|{{.HostConfig.Privileged}}|{{.HostConfig.NetworkMode}}|{{range .Mounts}}{{.Source}}>{{.Destination}};{{end}}' $ids 2>/dev/null |
+    sed "s#^#$([ "$rt" = podman ] && echo podman-user || echo $bin)\t#"
+done
+
+# --- API gateway routes (Kong DB-less config): public hostname -> upstream URL, nothing else ---
+sec kong
+for f in /opt/kong/kong.yml; do
+  $S test -f "$f" || continue
+  $S python3 -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1])) or {}
+for s in d.get("services") or []:
+    url = s.get("url") or "%s://%s:%s" % (s.get("protocol", "http"), s.get("host", ""), s.get("port", 80))
+    for r in s.get("routes") or []:
+        for h in r.get("hosts") or ["*"]:
+            print("%s\t%s\t%s" % (h, s.get("name", ""), url))' "$f" 2>/dev/null
+done
+
 # --- long-running interpreters/scripts (attributed to their cgroup) ---
 sec procs
 $S ps -eo pid=,user=,etimes=,comm=,args= | awk '$3>300 && $4 ~ /^(python|node|java|bun|deno|ruby|perl|php|uvicorn|gunicorn|claude|opencode|ollama|bash|sh|npm|npx|uv|go|dotnet)/' |
@@ -218,8 +262,9 @@ def parse_containers(engine: str, owner: str, lines: list) -> list:
             labels = c.get("Labels") or {}
             if c.get("IsInfra"):
                 continue
-            ports = sorted({f"{p.get('host_port')}->{p.get('container_port')}/{p.get('protocol', 'tcp')}"
-                            for p in (c.get("Ports") or []) if p.get("host_port")})
+            # keep the bind address: "127.0.0.1:8080->80" and "0.0.0.0:8080->80" are very different exposures
+            ports = sorted({f"{p.get('host_ip') or '0.0.0.0'}:{p.get('host_port')}->{p.get('container_port')}/"
+                            f"{p.get('protocol', 'tcp')}" for p in (c.get("Ports") or []) if p.get("host_port")})
             out.append({"engine": "podman", "rootful": owner == "root", "owner": owner, "id": c.get("Id", "")[:12],
                         "name": (c.get("Names") or ["?"])[0], "image": c.get("Image", ""),
                         "state": c.get("State", ""), "status": c.get("Status", ""), "ports": ports,
@@ -246,7 +291,29 @@ def parse(ip: str, name: str, out: str) -> dict:
             "cpus": int(o[4]) if o[4].isdigit() else None,
             "mem_gb": round(int(o[5]) / 1048576, 1) if o[5].isdigit() else None,
             "services": [], "timers": [], "user_units": [], "containers": [], "k8s": [], "cron": [],
-            "listen": [], "conns": [], "endpoints": {}, "procs": []}
+            "listen": [], "conns": [], "endpoints": {}, "procs": [],
+            "ssh_auth": [], "priv_keys": [], "ctr_security": [], "kong_routes": []}
+
+    for line in s.get("sshauth", []):
+        p = line.split("\t", 3)
+        if len(p) >= 3 and p[2].startswith("SHA256:"):
+            host["ssh_auth"].append({"user": p[0], "nopasswd_sudo": p[1] == "1", "fp": p[2],
+                                     "comment": redact(p[3] if len(p) > 3 else "")[:80]})
+    for line in s.get("privkeys", []):
+        p = line.split("\t")
+        if len(p) >= 2:
+            host["priv_keys"].append({"path": p[0], "fp": p[1] if p[1].startswith("SHA256:") else "",
+                                      "owner": p[2] if len(p) > 2 else ""})
+    for line in s.get("ctrsec", []):
+        eng, _, rest = line.partition("\t")
+        p = rest.split("|", 3)
+        if len(p) == 4:
+            host["ctr_security"].append({"engine": eng, "name": p[0].lstrip("/"), "privileged": p[1] == "true",
+                                         "network": p[2], "mounts": [m for m in p[3].split(";") if m][:30]})
+    for line in s.get("kong", []):
+        p = line.split("\t")
+        if len(p) == 3:
+            host["kong_routes"].append({"host": p[0], "service": p[1], "upstream": p[2]})
 
     for b in show_blocks(s.get("timers", [])):
         cal = re.findall(r"OnCalendar=([^;]+?)\s*;", b.get("TimersCalendar", ""))
@@ -361,6 +428,170 @@ def parse(ip: str, name: str, out: str) -> dict:
     return host
 
 
+# ---------- public exposure probe (runs here on .98, not on the hosts) ----------
+# The router and the Cloudflare tunnel can't be read over SSH, so their config is declared in exposure.conf and
+# then verified: every declared path is requested for real through the public IP (router hairpin) or the
+# tunnel hostname, and a short port list on the public IP catches forwards nobody declared.
+EXPOSURE_CONF = DATA / "servicemap" / "exposure.conf"
+EXPOSURE_TEMPLATE = """\
+# Public entry points into the lab, for servicemap's exposure check (security.html; never published).
+# public_ip auto            -> asks https://www.cloudflare.com/cdn-cgi/trace; or give the address
+# forward <port> -> <lan ip>:<port>     router port forwards
+# tunnel <hostname> -> <lan ip>:<port>  Cloudflare tunnel public hostnames (closed ones are reported as closed)
+# probe_ports <ports...>    also try these on the public IP to catch undeclared forwards
+public_ip auto
+probe_ports 22 80 443 3000 4000 5000 5013 8000 8080 8443 8888 9090 9440
+"""
+
+
+def read_exposure_conf() -> dict:
+    if not EXPOSURE_CONF.exists():
+        EXPOSURE_CONF.parent.mkdir(parents=True, exist_ok=True)
+        EXPOSURE_CONF.write_text(EXPOSURE_TEMPLATE)
+    conf = {"public_ip": "auto", "forwards": [], "tunnels": [], "probe_ports": []}
+    for line in EXPOSURE_CONF.read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        m = re.match(r"(forward|tunnel)\s+(\S+)\s*->\s*([\d.]+):(\d+)$", line)
+        if m:
+            key = "forwards" if m.group(1) == "forward" else "tunnels"
+            conf[key].append({"from": m.group(2), "ip": m.group(3), "port": int(m.group(4))})
+        elif line.startswith("public_ip "):
+            conf["public_ip"] = line.split()[1]
+        elif line.startswith("probe_ports "):
+            conf["probe_ports"] = [int(p) for p in line.split()[1:] if p.isdigit()]
+    return conf
+
+
+def public_dns(name: str) -> str:
+    """A record from public DNS (Cloudflare DoH). .98's /etc/hosts pins lab hostnames to Kong on the LAN,
+    so the system resolver would test the LAN path instead of what the internet sees. '' = no record."""
+    req = urllib.request.Request(f"https://1.1.1.1/dns-query?name={urllib.request.quote(name)}&type=A",
+                                 headers={"accept": "application/dns-json"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        ans = json.loads(r.read()).get("Answer") or []
+    return next((a["data"] for a in ans if a.get("type") == 1), "")
+
+
+def http_probe(host: str, port: int, https: bool = False, host_header: str = "", timeout: float = 6,
+               connect_ip: str = "") -> dict:
+    """One GET / ; returns status, a few headers and the start of the body. Never follows redirects.
+    connect_ip: dial this address but keep `host` for TLS SNI and the Host header."""
+    import http.client
+    import socket
+    import ssl
+
+    class _Pinned(http.client.HTTPSConnection):
+        def connect(self):
+            sock = socket.create_connection((connect_ip, self.port), self.timeout)
+            self.sock = self._context.wrap_socket(sock, server_hostname=host)
+
+    try:
+        ctx = ssl.create_default_context()
+        if https:
+            conn = (_Pinned if connect_ip else http.client.HTTPSConnection)(host, port, timeout=timeout, context=ctx)
+        else:
+            conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        conn.request("GET", "/", headers={"Host": host_header or host, "User-Agent": "servicemap-exposure-probe"})
+        r = conn.getresponse()
+        body = r.read(400).decode("utf-8", "replace")
+        hdr = {k.lower(): v for k, v in r.getheaders()}
+        conn.close()
+        return {"status": r.status, "server": hdr.get("server", "")[:40], "ctype": hdr.get("content-type", "")[:40],
+                "app": ",".join(k for k in hdr if k.startswith(("x-kong", "x-jenkins", "x-powered-by")))[:60],
+                "body": body[:120]}
+    except socket.gaierror:
+        return {"status": None, "error": "no DNS"}
+    except (OSError, http.client.HTTPException) as ex:
+        return {"status": None, "error": f"{type(ex).__name__}: {ex}"[:80]}
+
+
+def classify_probe(r: dict, via_kong: bool = False, tunnel: bool = False) -> str:
+    """reachable | closed | no-route | no-dns | unreachable"""
+    if r.get("error") == "no DNS":
+        return "no-dns"
+    if r.get("status") is None:
+        return "unreachable"
+    if via_kong and r["status"] == 404 and "no Route matched" in r.get("body", ""):
+        return "no-route"
+    if tunnel and r["status"] == 404 and r.get("server") == "cloudflare" and not r.get("ctype") and not r.get("body"):
+        return "closed"  # hostname removed from the tunnel: Cloudflare answers itself with an empty 404
+    return "reachable"
+
+
+def probe_exposure(hosts: dict) -> dict:
+    conf = read_exposure_conf()
+    pub = conf["public_ip"]
+    if pub == "auto":
+        try:
+            with urllib.request.urlopen("https://www.cloudflare.com/cdn-cgi/trace", timeout=10) as r:
+                pub = next((l.split("=", 1)[1] for l in r.read().decode().splitlines() if l.startswith("ip=")), "")
+        except OSError as ex:
+            print(f"exposure: public IP lookup failed ({ex})", flush=True)
+            pub = ""
+    kong_routes = [dict(r, kong_ip=ip) for ip, h in hosts.items() for r in h.get("kong_routes", [])]
+    # host ports Kong's proxy is published on, per host (container port 8000/8443 by Kong's defaults)
+    kong_ports = {(ip, int(m.group(1))) for ip, h in hosts.items() for c in h.get("containers", [])
+                  if "kong" in c.get("image", "").lower() and c.get("state") == "running" for pm in c.get("ports", [])
+                  for m in [re.match(r"(?:.*:)?(\d+)->(8000|8443)/", pm)] if m}
+    out = {"public_ip": pub, "conf": conf, "checks": [], "open_ports": []}
+
+    def check(kind, label, target, result, state, **extra):
+        out["checks"].append({"kind": kind, "entry": label, "target": target, "state": state, "result": result, **extra})
+
+    for f in conf["forwards"]:
+        tgt = f"{f['ip']}:{f['port']}"
+        if not pub:
+            check("forward", f"public :{f['from']}", tgt, {}, "unverified")
+            continue
+        r = http_probe(pub, int(f["from"]))
+        check("forward", f"public :{f['from']}", tgt, r, classify_probe(r))
+        if (f["ip"], f["port"]) in kong_ports:  # gateway behind the forward: every route is one Host header away
+            for kr in kong_routes:
+                if kr["kong_ip"] != f["ip"]:
+                    continue
+                r = http_probe(pub, int(f["from"]), host_header=kr["host"])
+                check("forward-kong", f"public :{f['from']} Host: {kr['host']}", kr["upstream"], r,
+                      classify_probe(r, via_kong=True), service=kr["service"])
+    for t in conf["tunnels"]:
+        tgt = f"{t['ip']}:{t['port']}"
+        try:
+            ip = public_dns(t["from"])
+            r = http_probe(t["from"], 443, https=True, connect_ip=ip) if ip else {"status": None, "error": "no DNS"}
+        except OSError as ex:
+            ip, r = "", {"status": None, "error": f"DNS lookup failed: {ex}"[:80]}
+        state = classify_probe(r, tunnel=True)
+        if ip and ip == pub:
+            # DNS-only record straight at the home IP: not the tunnel at all, so the router forwards decide.
+            # Try plain HTTP through each declared forward with this hostname (that's what a browser would do).
+            for f in conf["forwards"]:
+                r2 = http_probe(pub, int(f["from"]), host_header=t["from"])
+                if classify_probe(r2, via_kong=True) == "reachable":
+                    r, state = dict(r2, via=f"http://{t['from']}:{f['from']}"), "reachable"
+                    break
+            r["note"] = "public DNS points straight at the home IP (not proxied by Cloudflare)"
+        if (t["ip"], t["port"]) in kong_ports:
+            kr = next((k for k in kong_routes if k["host"] == t["from"] and k["kong_ip"] == t["ip"]), None)
+            check("tunnel-kong", t["from"], kr["upstream"] if kr else tgt, r, state,
+                  service=kr["service"] if kr else "(no Kong route for this hostname)")
+        else:
+            check("tunnel", t["from"], tgt, r, state)
+    declared = {int(f["from"]) for f in conf["forwards"] if str(f["from"]).isdigit()}
+    if pub:
+        import socket
+        for port in conf["probe_ports"]:
+            try:
+                with socket.create_connection((pub, port), timeout=3):
+                    pass
+            except OSError:
+                continue
+            r = http_probe(pub, port, timeout=4)
+            out["open_ports"].append({"port": port, "declared": port in declared, "result": r})
+    reach = sum(1 for c in out["checks"] if c["state"] == "reachable")
+    print(f"exposure: public IP {pub or '?'}, {len(out['checks'])} declared paths checked, {reach} reachable, "
+          f"open on public IP: {', '.join(str(p['port']) for p in out['open_ports']) or 'none'}", flush=True)
+    return out
+
+
 # ---------- host list ----------
 
 def hostsconf_names() -> dict:
@@ -435,9 +666,15 @@ def main():
         if h["name"] == h["ip"] and h.get("hostname"):
             h["name"] = h["hostname"]
 
+    by_ip = {h["ip"]: h for h in results}
+    try:
+        exposure = probe_exposure(by_ip)
+    except Exception as e:  # the map is still useful without it
+        print(f"exposure probe failed: {type(e).__name__}: {e}", flush=True)
+        exposure = {"error": f"{type(e).__name__}: {e}"}
     now = dt.datetime.now()
     snap = {"collected_at": now.isoformat(timespec="seconds"), "collected_ts": time.time(),
-            "host_source": source, "excluded": excluded, "hosts": {h["ip"]: h for h in results}}
+            "host_source": source, "excluded": excluded, "hosts": by_ip, "exposure": exposure}
     out = DATA / "servicemap" / "raw"
     out.mkdir(parents=True, exist_ok=True)
     fname = f"{now:%Y-%m-%d_%H%M}{'-partial' if args.only else ''}.json"

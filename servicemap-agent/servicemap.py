@@ -149,7 +149,8 @@ def build(snap: dict) -> dict:
                 by_cg[(ip, ("ctr", c["id"]))] = cid
             for p in c["ports"]:
                 hp = host_port(p)
-                if hp:
+                # stopped copies (kong-pre-*, *-old) keep their port lists: never let them shadow the live one
+                if hp and (c["state"] == "running" or (ip, hp) not in port_map):
                     port_map[(ip, hp)] = cid
             if c["systemd_unit"]:
                 unit_alias.setdefault((ip, c["systemd_unit"]), cid)
@@ -267,7 +268,8 @@ def build(snap: dict) -> dict:
     edges = build_edges(snap, comps, by_cg, port_map, unit_alias, adhoc_by_comm, names)
     for c in comps.values():
         c.pop("endpoints", None)
-    return {"hosts": hosts, "components": comps, "edges": edges, "clusters": list(k8s_clusters.values())}
+    return {"hosts": hosts, "components": comps, "edges": edges, "clusters": list(k8s_clusters.values()),
+            "_port_map": {f"{ip}:{port}": cid for (ip, port), cid in port_map.items()}}
 
 
 def build_edges(snap, comps, by_cg, port_map, unit_alias, adhoc_by_comm, names) -> list:
@@ -893,7 +895,8 @@ def render(model: dict, changes: dict, footer: str) -> str:
                  f'{comp_rows(model, hc)}<p class="sub mono">Listening TCP: {e(ports)}</p></details>')
 
     h.append(f'<footer>{e(footer)} · fingerprint {model["fingerprint"]} · '
-             f'<a href="{REPO_URL}">history on GitHub</a></footer></div><script>{JS}</script></body></html>')
+             f'<a href="{REPO_URL}">history on GitHub</a> · <a href="{PAGE_URL}security.html">security view (lab network only)</a>'
+             f'</footer></div><script>{JS}</script></body></html>')
     return "".join(h)
 
 
@@ -1093,6 +1096,335 @@ def render_readme(model: dict, changes: dict) -> str:
     return "\n".join(lines)
 
 
+# ---------- security view (PRIVATE: security.html / security.json are never in the publish list) ----------
+# The published map says what runs; this says who can reach it, what can log in where, and which known CVEs sit
+# on reachable components. That's an attacker's shortlist, so it stays on the LAN page and in email only.
+
+SECURITY_JSON = SITE / "security.json"
+TIER_ORDER = ["local", "lan", "published", "internet"]
+TIER_LABEL = {"local": "localhost only", "lan": "LAN", "published": "published (entry closed)", "internet": "INTERNET"}
+DOWN_STATES = {"exited", "created", "dead", "failed", "inactive", "stopped", "configured"}
+EXPECTED_PRIVILEGED = re.compile(r"^(cadvisor|node-exporter|promtail|alloy)$")  # monitoring agents need host access
+SEV_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+
+
+def _ipport(target: str):
+    m = re.search(r"([\d.]+):(\d+)", target or "")
+    return (m.group(1), int(m.group(2))) if m else (None, None)
+
+
+def _bind_tier(addrs: set) -> str:
+    return "local" if addrs and all(a.startswith("127.") or a in ("::1", "localhost") for a in addrs) else "lan"
+
+
+def latest_cvewatch() -> dict:
+    d = DATA / "reports" / "cvewatch"
+    files = sorted(d.glob("20*.json")) if d.exists() else []
+    if not files:
+        return {}
+    try:
+        return json.loads(files[-1].read_text()) | {"_file": files[-1].name}
+    except (OSError, ValueError):
+        return {}
+
+
+def security_model(model: dict, snap: dict) -> dict:
+    comps, hosts = model["components"], model["hosts"]
+    port_map = model.get("_port_map", {})
+    hname = lambda ip: hosts.get(ip, {}).get("name", ip)
+    up = lambda c: c.get("state") not in DOWN_STATES
+
+    # 1. bind-address tier for every listening port that maps to a running component
+    addrs = defaultdict(set)
+    for ip, h in snap["hosts"].items():
+        for lst in h.get("listen") or []:
+            if isinstance(lst.get("port"), int):
+                addrs[(ip, lst["port"])].add(lst["addr"])
+    expo = {}
+
+    def bump(cid, tier, **info):
+        c = comps.get(cid)
+        if not c or not up(c):
+            return
+        x = expo.setdefault(cid, {"id": cid, "name": c["name"], "host": c.get("host", ""), "kind": c["kind"],
+                                  "tier": "local", "lan_ports": [], "paths": []})
+        if TIER_ORDER.index(tier) > TIER_ORDER.index(x["tier"]):
+            x["tier"] = tier
+        if info.get("port") is not None and tier == "lan":
+            x["lan_ports"] = sorted(set(x["lan_ports"]) | {info["port"]})
+        if info.get("path"):
+            x["paths"].append(info["path"])
+
+    for key, cid in port_map.items():
+        ip, port = key.rsplit(":", 1)
+        a = addrs.get((ip, int(port)))
+        if a:
+            bump(cid, _bind_tier(a), port=int(port))
+
+    # 2. declared public entry points, as verified by the collector's probe
+    ex = snap.get("exposure") or {}
+    for chk in ex.get("checks", []):
+        ip, port = _ipport(chk["target"])
+        cid = port_map.get(f"{ip}:{port}")
+        path = {"entry": chk["entry"], "kind": chk["kind"], "state": chk["state"],
+                "status": chk["result"].get("status") or chk["result"].get("error", ""),
+                "note": chk["result"].get("note", ""), "via": chk["result"].get("via", "")}
+        if chk["state"] == "reachable":
+            bump(cid, "internet", path=path)
+        elif chk["kind"].startswith("tunnel"):
+            bump(cid, "published", path=path)
+    undeclared = [p for p in ex.get("open_ports", []) if not p["declared"]]
+
+    # 3. SSH trust: who holds which private key, and where that key logs in
+    auth, held = defaultdict(list), defaultdict(list)
+    for ip, h in snap["hosts"].items():
+        for a in h.get("ssh_auth") or []:
+            auth[a["fp"]].append({"ip": ip, "host": hname(ip), "user": a["user"], "root": a["nopasswd_sudo"],
+                                  "comment": a["comment"]})
+        for k in h.get("priv_keys") or []:
+            if k["fp"]:
+                held[k["fp"]].append({"ip": ip, "host": hname(ip), "path": k["path"], "owner": k["owner"],
+                                      "app_data": not re.match(r"^(/root|/home/[^/]+)/\.ssh/", k["path"])})
+    keys = []
+    for fp, targets in auth.items():
+        holders = held.get(fp, [])
+        keys.append({"fp": fp, "comment": next((t["comment"] for t in targets if t["comment"]), ""),
+                     "targets": targets, "holders": holders,
+                     "target_hosts": len({t["ip"] for t in targets}),
+                     "root_hosts": len({t["ip"] for t in targets if t["root"]}),
+                     "mesh": len({t["ip"] for t in targets}) >= 3,
+                     "app_data": [h_ for h_ in holders if h_["app_data"]]})
+    keys.sort(key=lambda k: (-len(k["app_data"]), -k["root_hosts"], k["comment"]))
+
+    # 4. container privileges
+    ctr = []
+    for ip, h in snap["hosts"].items():
+        nets = Counter(c["network"] for c in h.get("ctr_security") or [])
+        for c in h.get("ctr_security") or []:
+            socks = [m for m in c["mounts"] if re.search(r"(docker|podman)\.sock", m)]
+            root_fs = [m for m in c["mounts"] if m.split(">")[0] == "/"]
+            shared = c["network"] not in ("host", "bridge", "none", "default", "") and nets[c["network"]] > 1
+            if not (c["privileged"] or socks):
+                continue
+            expected = bool(EXPECTED_PRIVILEGED.match(c["name"])) and not socks
+            why = []
+            if c["privileged"]:
+                why.append("privileged (root on the host if compromised)")
+            if socks:
+                why.append("container-engine socket mounted (" + ", ".join(m.split(">")[0] for m in socks) + ")")
+            if root_fs:
+                why.append("host / mounted")
+            if c["privileged"] and shared:
+                why.append(f"shares network '{c['network']}' with {nets[c['network']] - 1} other container(s)"
+                           " that can reach it")
+            ctr.append({"ip": ip, "host": hname(ip), "name": c["name"], "engine": c["engine"], "network": c["network"],
+                        "privileged": c["privileged"], "sockets": socks, "expected": expected, "why": "; ".join(why),
+                        "severity": "info" if expected else ("high" if socks or shared else "medium")})
+
+    # 5. known CVEs (cvewatch) joined to components and their exposure
+    cw = latest_cvewatch()
+    vulns = []
+    for f in (cw.get("result") or {}).get("findings", []):
+        if f.get("verdict") not in ("affected", "possibly"):
+            continue
+        prod = (f.get("product") or "").lower()
+        for hs in f.get("hosts") or []:
+            m = re.search(r"\(([\d.]+)\)", hs)
+            ip = m.group(1) if m else next((i for i, hh in hosts.items() if hh["name"] == hs.strip()), None)
+            if not ip:
+                continue
+            hits = [c for c in comps.values() if ip in c.get("hosts", []) and up(c) and not c["baseline"] and prod
+                    and (prod in c["name"].lower() or prod in (c.get("image") or "").lower().rsplit("/", 1)[-1])]
+            for c in hits or [None]:
+                tier = expo.get(c["id"], {}).get("tier", "local") if c else "host package"
+                score = SEV_RANK.get(f.get("severity", "low"), 1) + {"internet": 4, "published": 1, "lan": 1}.get(tier, 0)
+                vulns.append({"product": prod, "cves": f.get("cves", [])[:4], "verdict": f["verdict"],
+                              "severity": f.get("severity", ""), "ip": ip, "host": hname(ip),
+                              "component": c["name"] if c else "", "component_id": c["id"] if c else "",
+                              "tier": tier, "score": score, "action": f.get("action", "")})
+    vulns.sort(key=lambda v: (-v["score"], v["product"]))
+
+    exposure = sorted(expo.values(), key=lambda x: (-TIER_ORDER.index(x["tier"]), ipkey(x["host"]), x["name"]))
+    return {"generated_at": model.get("generated_at", ""), "public_ip": ex.get("public_ip", ""),
+            "probe_error": ex.get("error", ""), "exposure": exposure, "undeclared_ports": undeclared,
+            "checks": ex.get("checks", []), "ssh_keys": keys, "containers": ctr, "vulns": vulns,
+            "cvewatch_report": cw.get("_file", ""),
+            "counts": {"internet": sum(1 for x in exposure if x["tier"] == "internet"),
+                       "published": sum(1 for x in exposure if x["tier"] == "published"),
+                       "lan": sum(1 for x in exposure if x["tier"] == "lan"),
+                       "internet_paths": sum(1 for c in ex.get("checks", []) if c["state"] == "reachable"),
+                       "mesh_keys": sum(1 for k in keys if k["mesh"]),
+                       "app_data_keys": sum(1 for k in keys if k["app_data"]),
+                       "risky_containers": sum(1 for c in ctr if not c["expected"]),
+                       "exposed_vulns": sum(1 for v in vulns if v["tier"] in ("internet", "published"))}}
+
+
+def security_diff(prev: dict, cur: dict) -> list:
+    """Security-relevant changes since the previous run, as facts (the model only explains them)."""
+    if not prev:
+        return []
+    out = []
+    was = {p["entry"] for p in prev.get("checks", []) if p["state"] == "reachable"}
+    for c in cur["checks"]:
+        if c["state"] == "reachable" and c["entry"] not in was:
+            out.append({"key": f"path:{c['entry']}", "kind": "new internet path",
+                        "fact": f"{c['entry']} now reaches {c['target']} (HTTP {c['result'].get('status')})"})
+    lan = lambda s: {(x["host"], x["name"], p) for x in s.get("exposure", []) for p in x.get("lan_ports", []) if p < 32768}
+    for host, name, port in sorted(lan(cur) - lan(prev)):
+        out.append({"key": f"lan:{host}:{port}", "kind": "new LAN listener",
+                    "fact": f"{name} on {host} now listens on 0.0.0.0:{port}"})
+    edges = lambda s: {(k["fp"], t["ip"], t["user"]) for k in s.get("ssh_keys", []) for t in k["targets"]}
+    for fp, ip, user in sorted(edges(cur) - edges(prev)):
+        k = next(k for k in cur["ssh_keys"] if k["fp"] == fp)
+        out.append({"key": f"ssh:{fp}:{ip}:{user}", "kind": "new SSH trust",
+                    "fact": f"key {k['comment'] or fp[:20]} can now log in as {user} on {ip}"
+                            + (" (passwordless sudo)" if any(t["ip"] == ip and t["root"] for t in k["targets"]) else "")})
+    appk = lambda s: {(k["fp"], h["ip"], h["path"]) for k in s.get("ssh_keys", []) for h in k.get("app_data", [])}
+    for fp, ip, path in sorted(appk(cur) - appk(prev)):
+        out.append({"key": f"appkey:{ip}:{path}", "kind": "login key in app data",
+                    "fact": f"{path} on {ip} holds a key that logs in elsewhere"})
+    ctrs = lambda s: {(c["ip"], c["name"]) for c in s.get("containers", []) if not c["expected"]}
+    for ip, name in sorted(ctrs(cur) - ctrs(prev)):
+        c = next(c for c in cur["containers"] if (c["ip"], c["name"]) == (ip, name))
+        out.append({"key": f"ctr:{ip}:{name}", "kind": "risky container", "fact": f"{name} on {c['host']}: {c['why']}"})
+    vul = lambda s: {(v["product"], v["host"], v["component"]) for v in s.get("vulns", []) if v["tier"] in ("internet", "published")}
+    for prod, host, comp in sorted(vul(cur) - vul(prev)):
+        v = next(v for v in cur["vulns"] if (v["product"], v["host"], v["component"]) == (prod, host, comp))
+        out.append({"key": f"vuln:{prod}:{host}:{comp}", "kind": "vulnerable + exposed",
+                    "fact": f"{comp or prod} on {host} is {v['tier']} and {v['verdict']} by {', '.join(v['cves'][:2])}"})
+    for p in cur["undeclared_ports"]:
+        if p["port"] not in {q["port"] for q in prev.get("undeclared_ports", [])}:
+            out.append({"key": f"open:{p['port']}", "kind": "undeclared open port",
+                        "fact": f"public IP answers on :{p['port']} ({p['result'].get('server') or p['result'].get('status')}) "
+                                "but exposure.conf declares no forward"})
+    return out
+
+
+REVIEW_SYSTEM = """You review security-relevant changes in a home lab used for API-security demos (deliberately
+vulnerable apps live on 192.168.1.101; infra on .100; observability on .98). Each item is a FACT detected by code.
+For each, say in one short sentence why it matters (or that it's expected/benign) and give one concrete action.
+Severity: critical = internet-reachable code execution or credential path; high = internet-reachable sensitive app,
+or one-hop to root across hosts; medium = LAN-only exposure of something sensitive; low/info = routine.
+Reply with ONLY JSON: {"items": [{"key": "copied from input", "severity": "...", "why": "...", "action": "..."}]}"""
+
+
+def review_changes(agent, items: list) -> list:
+    if not items:
+        return []
+    if agent:
+        try:
+            ans = agent.ask_json(REVIEW_SYSTEM, json.dumps(items, indent=1))
+            by_key = {i.get("key"): i for i in ans.get("items", []) if isinstance(i, dict)}
+            for it in items:
+                r = by_key.get(it["key"], {})
+                it.update(severity=r.get("severity", "medium"), why=r.get("why", ""), action=r.get("action", ""))
+            items.sort(key=lambda i: -SEV_RANK.get(i.get("severity"), 0))
+            return items
+        except Exception as ex:
+            log(f"security review: model unavailable ({type(ex).__name__}); facts only")
+    for it in items:
+        it.setdefault("severity", "medium")
+    return items
+
+
+def holders_html(k: dict) -> str:
+    if not k["holders"]:
+        return '<span class="sub">outside the lab (laptop?)</span>'
+    return "<br>".join(e(h_["host"] + ":" + h_["path"]) for h_ in k["holders"])
+
+
+def render_security(sec: dict, footer: str) -> str:
+    c = sec["counts"]
+    tiles = [(c["internet"], "components reachable from the internet"), (c["internet_paths"], "working public paths"),
+             (c["exposed_vulns"], "known CVEs on exposed components"), (c["app_data_keys"], "login keys inside app data"),
+             (c["mesh_keys"], "keys trusted on 3+ hosts"), (c["risky_containers"], "risky containers"),
+             (c["lan"], "components listening on the LAN")]
+    sev_cls = lambda s: "state-bad" if s in ("critical", "high") else ""
+    h = ['<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Lab security view</title>'
+         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+         f'<style>{CSS.replace("DARK", DARK)}</style></head><body><div class="wrap">',
+         '<div class="eyebrow">Cropsey lab · PRIVATE · not published</div><h1>Who can reach what</h1>'
+         f'<p class="lede">Exposure, SSH trust, risky containers and known CVEs, from the {e(sec["generated_at"][:16].replace("T", " "))} '
+         'servicemap snapshot. Public paths are verified from .98 through the public IP (router hairpin) and public DNS; '
+         'router forwards and tunnel hostnames come from <code>exposure.conf</code>. This page is never pushed to GitHub. '
+         '<a href="index.html">← service map</a></p>',
+         '<div class="tiles">' + "".join(f'<div class="tile"><b>{e(v)}</b><span>{e(l)}</span></div>' for v, l in tiles) + "</div>"]
+    if sec.get("probe_error"):
+        h.append(f'<div class="changes"><b>Exposure probe failed:</b> {e(sec["probe_error"])}</div>')
+    if sec.get("changes"):
+        h.append('<div class="changes"><b>Security changes since the last map</b><ul>' + "".join(
+            f'<li class="{"rem" if i.get("severity") in ("critical", "high") else ""}"><b>{e(i.get("severity", ""))}</b> · '
+            f'{e(i["kind"])}: {e(i["fact"])}' + (f'<br><span class="sub">{e(i.get("why", ""))} → {e(i.get("action", ""))}</span>'
+                                                 if i.get("why") else "") + "</li>" for i in sec["changes"]) + "</ul></div>")
+
+    rows = [x for x in sec["exposure"] if x["tier"] in ("internet", "published")]
+    h.append('<h2>Reachable from outside</h2><p class="sub">INTERNET = a request from outside got an answer through this '
+             'path. Published = a declared entry (tunnel hostname) currently closed; reopening it exposes the component.</p>'
+             '<div class="tablewrap"><table><tr><th>Component</th><th>Host</th><th>Exposure</th><th>Path</th><th>Result</th></tr>' +
+             "".join(f'<tr><td>{e(x["name"])}</td><td>{e(x["host"])}</td><td class="{"state-bad" if x["tier"] == "internet" else ""}">'
+                     f'{e(TIER_LABEL[x["tier"]])}</td><td class="mono">{e(p["entry"])}{(" via " + e(p["via"])) if p.get("via") else ""}'
+                     f'{("<br><span class=sub>" + e(p["note"]) + "</span>") if p.get("note") else ""}</td>'
+                     f'<td>{e(p["state"])} {e(p["status"])}</td></tr>'
+                     for x in rows for p in x["paths"]) + "</table></div>")
+    if sec["undeclared_ports"]:
+        h.append('<div class="changes"><b>Open on the public IP but not declared in exposure.conf</b><ul>' + "".join(
+            f'<li class="rem">:{p["port"]} answers ({e(p["result"].get("server") or p["result"].get("status"))}) — a forward '
+            'nobody declared, or the router itself</li>' for p in sec["undeclared_ports"]) + "</ul></div>")
+
+    h.append('<h2>Known CVEs × exposure</h2><p class="sub">cvewatch findings (affected / possibly) joined to the component '
+             f'they hit and how reachable it is. Source: {e(sec["cvewatch_report"] or "no cvewatch report yet")}.</p>'
+             '<div class="tablewrap"><table><tr><th>Product</th><th>Host</th><th>Component</th><th>Exposure</th>'
+             '<th>Verdict</th><th>CVEs</th><th>Action</th></tr>' +
+             "".join(f'<tr><td>{e(v["product"])}</td><td>{e(v["host"])}</td><td>{e(v["component"] or "(host package)")}</td>'
+                     f'<td class="{"state-bad" if v["tier"] == "internet" else ""}">{e(TIER_LABEL.get(v["tier"], v["tier"]))}</td>'
+                     f'<td class="{sev_cls(v["severity"])}">{e(v["verdict"])} · {e(v["severity"])}</td>'
+                     f'<td class="mono">{e(", ".join(v["cves"]))}</td><td>{e(v["action"][:160])}</td></tr>'
+                     for v in sec["vulns"][:40]) + "</table></div>")
+
+    h.append('<h2>SSH trust</h2><p class="sub">Each authorized key: where its private half sits and where it logs in. '
+             '“root” = the account has passwordless sudo. A login key inside app or container data is one app '
+             'compromise away from every host it reaches (the Nov 29 Jenkins path).</p><div class="tablewrap"><table>'
+             '<tr><th>Key</th><th>Private key held at</th><th>Logs in to</th><th>Flags</th></tr>' +
+             "".join(f'<tr><td class="mono">{e(k["comment"] or "")}<br><span class="sub">{e(k["fp"][:27])}…</span></td>'
+                     f'<td class="mono">{holders_html(k)}</td>'
+                     f'<td>{e(", ".join(sorted({t["host"] + (" (root)" if t["root"] else "") for t in k["targets"]})))}</td>'
+                     f'<td class="{"state-bad" if k["app_data"] else ""}">'
+                     f'{"KEY IN APP DATA · " if k["app_data"] else ""}{"mesh · " if k["mesh"] else ""}{k["root_hosts"]} hosts as root</td></tr>'
+                     for k in sec["ssh_keys"]) + "</table></div>")
+
+    h.append('<h2>Risky containers</h2><div class="tablewrap"><table><tr><th>Container</th><th>Host</th><th>Network</th>'
+             '<th>Why</th><th>Severity</th></tr>' +
+             "".join(f'<tr><td>{e(c_["name"])}</td><td>{e(c_["host"])}</td><td>{e(c_["network"])}</td><td>{e(c_["why"])}'
+                     f'{" <span class=sub>(expected for a monitoring agent)</span>" if c_["expected"] else ""}</td>'
+                     f'<td class="{sev_cls(c_["severity"])}">{e(c_["severity"])}</td></tr>' for c_ in sec["containers"])
+             + "</table></div>")
+
+    lan = [x for x in sec["exposure"] if x["tier"] == "lan"]
+    h.append(f'<details><summary>Listening on the LAN ({len(lan)} components)</summary><div class="tablewrap"><table>'
+             '<tr><th>Component</th><th>Host</th><th>Ports bound to 0.0.0.0 / LAN</th></tr>' +
+             "".join(f'<tr><td>{e(x["name"])}</td><td>{e(x["host"])}</td><td class="mono">{e(", ".join(map(str, x["lan_ports"])))}</td></tr>'
+                     for x in lan) + "</table></div></details>")
+    h.append(f'<footer>{e(footer)} · public IP {e(sec["public_ip"] or "?")}</footer></div><script>{JS}</script></body></html>')
+    return "".join(h)
+
+
+def security_metrics(sec: dict) -> str:
+    c = sec["counts"]
+    lines = ["# HELP servicemap_exposure_components Running components by how far they can be reached.",
+             "# TYPE servicemap_exposure_components gauge"]
+    lines += [f'servicemap_exposure_components{{tier="{t}"}} {sum(1 for x in sec["exposure"] if x["tier"] == t)}'
+              for t in TIER_ORDER]
+    for name, key, help_ in (("servicemap_internet_paths", "internet_paths", "Declared public paths that answered."),
+                             ("servicemap_ssh_mesh_keys", "mesh_keys", "SSH keys authorized on 3+ hosts."),
+                             ("servicemap_ssh_app_data_keys", "app_data_keys", "Login keys found inside app/container data."),
+                             ("servicemap_risky_containers", "risky_containers", "Privileged or engine-socket containers (not expected)."),
+                             ("servicemap_exposed_vulns", "exposed_vulns", "cvewatch findings on internet/published components.")):
+        lines += [f"# HELP {name} {help_}", f"# TYPE {name} gauge", f"{name} {c[key]}"]
+    lines += ["# HELP servicemap_security_changes Security-relevant changes since the previous map.",
+              "# TYPE servicemap_security_changes gauge", f"servicemap_security_changes {len(sec.get('changes', []))}"]
+    return "\n".join(lines) + "\n"
+
+
 # ---------- main ----------
 
 def publishable(model: dict, changes: dict) -> dict:
@@ -1166,8 +1498,29 @@ def main():
     for theme in THEMES:
         (SITE / f"fleet-{theme}.svg").write_text(standalone(fleet_svg(model), theme))
         (SITE / f"ai-map-{theme}.svg").write_text(standalone(svg_graph(model, nodes, edges), theme))
-    (SITE / "metrics").write_text(metrics(model, changes))
+    # private security view: computed after the public files, written only to SITE (served on the LAN)
+    prev_sec = None
+    if SECURITY_JSON.exists():
+        try:
+            prev_sec = json.loads(SECURITY_JSON.read_text())
+        except ValueError:
+            pass
+    sec = security_model(model, snap)
+    sec["changes"] = review_changes(agent, security_diff(prev_sec, sec))
+    sec_html = render_security(sec, footer)
+    SECURITY_JSON.write_text(json.dumps(sec, indent=1, default=str))
+    (SITE / "security.html").write_text(sec_html)
+    (SM / "history").mkdir(exist_ok=True)
+    (SM / "history" / f"{dt.datetime.now():%Y-%m-%d_%H%M}-security.json").write_text(json.dumps(sec, default=str))
+    log(f"security: {sec['counts']['internet']} internet-reachable components via {sec['counts']['internet_paths']} paths, "
+        f"{sec['counts']['app_data_keys']} login keys in app data, {sec['counts']['risky_containers']} risky containers, "
+        f"{sec['counts']['exposed_vulns']} CVEs on exposed components, {len(sec['changes'])} changes")
+    (SITE / "metrics").write_text(metrics(model, changes) + security_metrics(sec))
     save_report("servicemap", body, pub)
+    if not args.no_email and prev_sec is not None and sec["changes"]:
+        worst = sec["changes"][0]
+        send_mail(f"Lab security: {len(sec['changes'])} change(s), worst {worst.get('severity', '?')}: "
+                  f"{worst['kind']}"[:120], sec_html, args.to or MAIL_TO)
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
     (SM / "history").mkdir(exist_ok=True)
     (SM / "history" / f"{stamp}.json").write_text(json.dumps(pub, default=str))

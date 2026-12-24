@@ -117,3 +117,33 @@ The stat and table panels read Prometheus job `servicemap` in `/opt/monitoring/p
 
 When labelling new components the model can inspect them on their host: `service_details`, `listening_ports`,
 `list_services` (read-only, up to 4 rounds per batch). The container step mounts `~/.ssh` read-only for this.
+
+## Security view (private, added 2026-12-24)
+
+`security.html` + `security.json` in the site dir, served on `:9440` and **never in the publish list**
+(`servicemap_publish.sh` FILES): they are an attacker's shortlist.
+
+* **Exposure tier** per running component: `local` (127.0.0.1), `lan` (0.0.0.0), `published` (behind a closed
+  tunnel hostname), `internet` (a request from outside got an answer). Router forwards and tunnel hostnames are
+  declared in `/opt/labagents/data/servicemap/exposure.conf` (edit it when you change the router or tunnel); the
+  collector then verifies each path through the public IP (router hairpin) and public DNS (Cloudflare DoH, because
+  .98's /etc/hosts pins lab names to Kong), and tries `probe_ports` on the public IP for undeclared forwards.
+  A forward to Kong expands into one check per Kong route Host header (`/opt/kong/kong.yml` on the Kong host).
+* **SSH trust**: authorized-key fingerprints per account (+ passwordless sudo) and private keys found in homes,
+  `/opt`, `/srv` and container volumes (fingerprints only; key material never leaves the host). Flags mesh keys
+  (3+ hosts) and login keys inside app/container data.
+* **Risky containers**: privileged, engine socket mounted, host `/` mounted, privileged + shared network.
+* **CVEs x exposure**: the newest cvewatch findings joined to components and their tier. cvewatch reads
+  `security.json` back and tells its judge which installs are `[exposure: internet]`.
+* **Changes** (new internet paths, LAN listeners, SSH trust, risky containers, exposed CVEs, undeclared ports) are
+  detected in code; the model only writes the why/action lines. Separate "Lab security: ..." email on any change.
+* Metrics on `/metrics`: `servicemap_exposure_components{tier}`, `servicemap_internet_paths`, `servicemap_ssh_*`,
+  `servicemap_risky_containers`, `servicemap_exposed_vulns`, `servicemap_security_changes`.
+
+## MCP server
+
+`servicemap_mcp.py` (stdlib, stdio, read-only, opens no port). Not a daemon: the MCP client starts it over SSH
+for the length of a session. Tools: `lab_hosts`, `find_components`, `dependencies`, `exposure`, `ssh_trust`,
+`vulnerable_exposed`, `security_changes`.
+
+    claude mcp add --scope user servicemap -- ssh -o BatchMode=yes 192.168.1.98 python3 /opt/labagents/app/servicemap_mcp.py

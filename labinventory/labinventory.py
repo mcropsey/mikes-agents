@@ -172,7 +172,28 @@ def load_hosts(path: Path) -> list:
     return hosts
 
 
-def collect(ip: str, name: str) -> dict:
+PROM = os.environ.get("PROM_URL", "http://192.168.1.98:9090")
+
+
+def prometheus_down() -> set:
+    """Hosts whose node_exporter Prometheus currently reports down (powered-off VMs, .92/.93 when the cluster is off).
+    Same liveness source servicemap uses, so both tools agree on what's offline. Empty set if Prometheus is away."""
+    import urllib.request
+    try:
+        url = PROM + "/api/v1/query?query=" + urllib.request.quote('up{job="node"} == 0')
+        with urllib.request.urlopen(url, timeout=15) as r:
+            res = json.loads(r.read())["data"]["result"]
+        return {m["metric"]["instance"].rsplit(":", 1)[0] for m in res}
+    except Exception as e:  # never let monitoring trouble shrink the inventory
+        print(f"prometheus unavailable ({e}); trying every host", flush=True)
+        return set()
+
+
+def collect(ip: str, name: str, offline: bool = False) -> dict:
+    if offline:  # don't spend 10s+ per host on an SSH timeout; consumers still see "error" and skip it
+        print(f"{ip:15} {name:24}    -    offline (Prometheus reports node_exporter down)", flush=True)
+        return {"ip": ip, "name": name, "offline": True, "collect_seconds": 0.0,
+                "error": "offline: Prometheus reports node_exporter down"}
     started = time.monotonic()
     try:
         host = parse(ip, name, ssh(ip))
@@ -195,8 +216,9 @@ def main():
     hosts = load_hosts(args.hosts)
     if args.only:
         hosts = [h for h in hosts if h[0] in args.only.split(",")]
+    down = prometheus_down()
     with ThreadPoolExecutor(max_workers=6) as pool:
-        results = list(pool.map(lambda h: collect(*h), hosts))
+        results = list(pool.map(lambda h: collect(*h, offline=h[0] in down), hosts))
 
     now = dt.datetime.now()
     inv = {"collected_at": now.isoformat(timespec="seconds"), "collected_ts": time.time(),
@@ -207,9 +229,12 @@ def main():
     (out / name).write_text(json.dumps(inv, indent=1))
     if not args.only:
         (out / "latest.json").write_text(json.dumps(inv, indent=1))
-    failed = [h["ip"] for h in results if h.get("error")]
-    print(f"saved {out / name}; {len(results) - len(failed)}/{len(results)} hosts ok"
-          + (f"; failed: {', '.join(failed)}" if failed else ""), flush=True)
+    offline = [h["ip"] for h in results if h.get("offline")]
+    failed = [h["ip"] for h in results if h.get("error") and not h.get("offline")]
+    ok = len(results) - len(failed) - len(offline)
+    print(f"saved {out / name}; {ok}/{len(results)} hosts ok"
+          + (f"; failed: {', '.join(failed)}" if failed else "")
+          + (f"; offline per Prometheus: {', '.join(offline)}" if offline else ""), flush=True)
 
 
 if __name__ == "__main__":
