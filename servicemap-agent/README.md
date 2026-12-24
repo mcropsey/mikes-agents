@@ -142,6 +142,8 @@ When labelling new components the model can inspect them on their host: `service
 
 ## MCP server
 
+**Why it exists, what it's for and how it's built: [MCP.md](MCP.md).**
+
 `servicemap_mcp.py` (stdlib, stdio, read-only, opens no port). Not a daemon: the MCP client starts it over SSH
 for the length of a session. Tools: `lab_hosts`, `find_components`, `dependencies`, `exposure`, `ssh_trust`,
 `vulnerable_exposed`, `security_changes`.

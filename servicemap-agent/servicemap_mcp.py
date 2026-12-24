@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """servicemap MCP server: lets Claude Code / opencode query the lab service map and security view.
 
+Why it exists and how it's designed: see MCP.md next to this file. In short: servicemap-agent already
+knows what runs where, what talks to what, what is reachable from outside and which keys log in where;
+this gives assistants read-only access to those current facts instead of stale notes or 370 KB file dumps.
+
 Speaks MCP (JSON-RPC 2.0) over stdio, so it opens no port: clients start it through SSH, e.g.
     claude mcp add --scope user servicemap -- ssh -o BatchMode=yes 192.168.1.98 python3 /opt/labagents/app/servicemap_mcp.py
 Read-only. Reads the files servicemap-agent writes each morning (re-read on every call, so answers follow the
