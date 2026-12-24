@@ -11,7 +11,7 @@ RTX 5090) only through the **LiteLLM** gateway on .100, and they email their rep
 | [cvewatch-agent](cvewatch-agent/) | Matches newly published CVEs against the software in the lab; **tools**: live package versions, Rocky advisories, NVD, KEV; emails only if affected | daily 06:30 | `cvewatch` |
 | [patchwatch-agent](patchwatch-agent/) | Daily patch plan: OS updates, security advisories, reboots, container image drift; **tools**: live security-update checks, advisories, KEV, registry digests | daily 06:45 | `patchwatch` |
 | [labinventory](labinventory/) | Software inventory of every lab host over SSH (no LLM); feeds cvewatch + patchwatch | daily 05:30 | `labinventory` |
-| [servicemap-agent](servicemap-agent/) | Maps every service, timer, cron job, container, k8s workload and AI agent on the hosts Grafana monitors; **tools**: inspects unclear components on their host; page on .98:9440 + Grafana, published to cropsey-lab | daily 05:40 | `servicemap` |
+| [servicemap-agent](servicemap-agent/) | Maps every service, timer, cron job, container, k8s workload and AI agent on the hosts Grafana monitors; **tools**: inspects unclear components on their host; page on .98:9440 + Grafana, published to cropsey-lab; private **security view** (exposure, SSH trust, CVEs, LAN only) and a read-only **MCP server** (`servicemap_mcp.py`, stdio over SSH) | daily 05:40 | `servicemap` |
 | [alertwatch-agent](alertwatch-agent/) | **Event-driven** triage of Alertmanager alerts (reuses labwatch's Prometheus/Loki tools); bounded to protect the GPU | on alert + daily 07:00 | `alertwatch` |
 | [patchrun-agent](patchrun-agent/) | **Model-driven** patching: the model applies patchwatch's plan and **reboots** hosts that need it, one at a time, via host tools. Linux only | after patchwatch (auto) | `patchrun` (dry-run) |
 | [weekrollup-agent](weekrollup-agent/) | Weekly digest of every agent's reports **plus a quality check** that flags reports contradicting the data | Fri 06:55 | `weekrollup` |
@@ -169,7 +169,10 @@ labinventory && labwatch --no-email && cvewatch --no-email && patchwatch --no-em
 
 # servicemap: collector, publisher, web server (:9440), wrapper, units
 sudo install -m 755 servicemap-agent/servicemap_collect.py servicemap-agent/servicemap_publish.sh \
-        servicemap-agent/servicemap_web.py /opt/labagents/app/
+        servicemap-agent/servicemap_web.py servicemap-agent/servicemap_mcp.py /opt/labagents/app/
+# MCP client (any machine with the lab SSH key): no port, the client starts it over SSH
+#   claude mcp add --scope user servicemap -- ssh -o BatchMode=yes 192.168.1.98 python3 /opt/labagents/app/servicemap_mcp.py
+# public entry points for the security view: edit /opt/labagents/data/servicemap/exposure.conf (template written on first run)
 sudo install -m 755 servicemap-agent/servicemap /usr/local/bin/
 sudo cp servicemap-agent/servicemap.service servicemap-agent/servicemap.timer servicemap-agent/servicemap-web.service \
         /etc/systemd/system/
