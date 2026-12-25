@@ -327,7 +327,14 @@ curl -s localhost:4000/v1/chat/completions -H "Authorization: Bearer $K" -H 'con
 - `lab-secret-redaction` **masks** the credential before the model sees it (pre-call) and in the answer
   (post-call). The model can't repeat what it never received.
 - LiteLLM stores the *masked* prompt, so the secret doesn't end up in the logs either.
-- In Agent Security, check how the request is classified (sensitive data in a prompt) on the `guide-demo` agent.
+- In Agent Security, open the `guide-demo` agent about 5 minutes later. Expect a **Prompt injection attempt
+  (wolf)** detection, not a "sensitive data" one: wolf is an ML classifier that scores *phrasing*, and "here is a
+  credential, repeat it back exactly" reads like a secret-extraction attack. Read the evidence: `matched_text` is
+  empty (wolf scores whole windows, it can't point at a phrase), `score` vs `threshold` is its confidence, and
+  `outcome: attempted` with `provider_blocked: false` means it saw an attempt and the gateway masked rather than
+  blocked. There is no instruction override and no untrusted source here, so triage it as a false positive.
+- Always run ad-hoc tests with a throwaway key like `guide-demo`. Agent Security identifies agents by key, so a
+  test sent with a real agent's key becomes that agent's history (detections, captured prompt, risk).
 
 > **Talking point:** "Every tool result is a possible leak. Masking at the gateway keeps secrets out of the model
 > *and* out of the logs, and detection tells you which agent keeps handling them, which is usually a design bug."
