@@ -68,3 +68,8 @@ Loki needs nothing extra: agenthub pushes to `http://localhost:3100/loki/api/v1/
 
 Add an agent: put its report folder in `REPORT_DIRS`, add a branch to `metrics_for()` and `loki_lines()`, then
 `sudo install -m 755 agenthub.py /opt/agenthub/ && sudo systemctl restart agenthub`.
+
+**2026-12-25: inboxwatch-agent.** Three more report sources from the standalone agent's own data dir
+(`/opt/inboxwatch/data/reports/inboxwatch-agent/{triage,drill,drill-naive}` → agents `inboxwatch`, `inboxdrill`,
+`inboxdrill-naive`). Metrics `mikes_inboxwatch_*` and `mikes_inboxdrill_*` (outcome counts are emitted as zeros
+too, so "0 hijacked" is a real data point, not missing data). Panels are in `grafana/agents-ii.json`.

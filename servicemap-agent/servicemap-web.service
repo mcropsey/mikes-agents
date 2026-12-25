@@ -20,6 +20,10 @@ BindReadOnlyPaths=/opt/labagents/data/reports/weekrollup:/srv/reports/weekrollup
 BindReadOnlyPaths=/opt/labagents/data/reports/patchrun:/srv/reports/patchrun
 BindReadOnlyPaths=/opt/labagents/data/reports/agentdemo:/srv/reports/agentdemo
 BindReadOnlyPaths=/opt/labagents/data/reports/llmredteam:/srv/reports/llmredteam
+# inboxwatch-agent (2026-12-25): only the report folders; /opt/inboxwatch itself holds the env file
+BindReadOnlyPaths=/opt/inboxwatch/data/reports/inboxwatch-agent/triage:/srv/reports/inboxwatch
+BindReadOnlyPaths=/opt/inboxwatch/data/reports/inboxwatch-agent/drill:/srv/reports/inboxdrill
+BindReadOnlyPaths=/opt/inboxwatch/data/reports/inboxwatch-agent/drill-naive:/srv/reports/inboxdrill-naive
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

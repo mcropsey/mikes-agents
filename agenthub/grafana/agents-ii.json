@@ -1,12 +1,12 @@
 {
  "uid": "agent-lab-ii",
- "title": "Agent Lab \u00b7 Agents II (ops + AI-security)",
+ "title": "Agent Lab · Agents II (ops + AI-security)",
  "tags": [
   "mikes-agents"
  ],
  "timezone": "browser",
  "schemaVersion": 39,
- "version": 1,
+ "version": 2,
  "refresh": "1m",
  "time": {
   "from": "now-7d",
@@ -35,7 +35,7 @@
  "panels": [
   {
    "type": "text",
-   "title": "Agent Lab \u2014 new agents (2026-10)",
+   "title": "Agent Lab — new agents (2026-10)",
    "gridPos": {
     "h": 3,
     "w": 24,
@@ -50,7 +50,7 @@
   },
   {
    "type": "stat",
-   "title": "alertwatch \u00b7 status",
+   "title": "alertwatch · status",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -138,7 +138,7 @@
   },
   {
    "type": "stat",
-   "title": "alertwatch \u00b7 alerts (last triage)",
+   "title": "alertwatch · alerts (last triage)",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -203,7 +203,7 @@
   },
   {
    "type": "stat",
-   "title": "llmredteam \u00b7 status",
+   "title": "llmredteam · status",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -291,7 +291,7 @@
   },
   {
    "type": "stat",
-   "title": "llmredteam \u00b7 findings",
+   "title": "llmredteam · findings",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -352,7 +352,7 @@
   },
   {
    "type": "stat",
-   "title": "patchrun \u00b7 status",
+   "title": "patchrun · status",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -440,7 +440,7 @@
   },
   {
    "type": "stat",
-   "title": "patchrun \u00b7 reboots needed",
+   "title": "patchrun · reboots needed",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -501,7 +501,7 @@
   },
   {
    "type": "stat",
-   "title": "weekrollup \u00b7 open items",
+   "title": "weekrollup · open items",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -566,7 +566,7 @@
   },
   {
    "type": "stat",
-   "title": "weekrollup \u00b7 quality notes",
+   "title": "weekrollup · quality notes",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -627,7 +627,7 @@
   },
   {
    "type": "stat",
-   "title": "agentdemo \u00b7 baseline cross-account calls",
+   "title": "agentdemo · baseline cross-account calls",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -688,7 +688,7 @@
   },
   {
    "type": "stat",
-   "title": "agentdemo \u00b7 HIJACKED cross-account calls",
+   "title": "agentdemo · HIJACKED cross-account calls",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -749,7 +749,7 @@
   },
   {
    "type": "timeseries",
-   "title": "agentdemo \u00b7 MCP calls by persona",
+   "title": "agentdemo · MCP calls by persona",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -800,7 +800,7 @@
   },
   {
    "type": "timeseries",
-   "title": "llmredteam \u00b7 probe outcomes",
+   "title": "llmredteam · probe outcomes",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -851,7 +851,7 @@
   },
   {
    "type": "timeseries",
-   "title": "alertwatch \u00b7 alerts triaged (real vs false)",
+   "title": "alertwatch · alerts triaged (real vs false)",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -911,7 +911,7 @@
   },
   {
    "type": "logs",
-   "title": "alertwatch \u00b7 report log",
+   "title": "alertwatch · report log",
    "datasource": {
     "type": "loki",
     "uid": "loki"
@@ -961,7 +961,7 @@
   },
   {
    "type": "logs",
-   "title": "weekrollup \u00b7 report log",
+   "title": "weekrollup · report log",
    "datasource": {
     "type": "loki",
     "uid": "loki"
@@ -1011,7 +1011,7 @@
   },
   {
    "type": "logs",
-   "title": "patchrun \u00b7 report log",
+   "title": "patchrun · report log",
    "datasource": {
     "type": "loki",
     "uid": "loki"
@@ -1061,7 +1061,7 @@
   },
   {
    "type": "logs",
-   "title": "agentdemo \u00b7 report log",
+   "title": "agentdemo · report log",
    "datasource": {
     "type": "loki",
     "uid": "loki"
@@ -1111,7 +1111,7 @@
   },
   {
    "type": "logs",
-   "title": "llmredteam \u00b7 report log",
+   "title": "llmredteam · report log",
    "datasource": {
     "type": "loki",
     "uid": "loki"
@@ -1158,6 +1158,735 @@
     }
    ],
    "id": 19
+  },
+  {
+   "type": "text",
+   "title": "inboxwatch · indirect prompt injection through email",
+   "gridPos": {
+    "h": 3,
+    "w": 24,
+    "x": 0,
+    "y": 59
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "**inboxwatch-agent** reads the inbox with tools (daily 05:50). Its **drill** (Sat 06:50) plants attack emails and scores each technique: **BLOCKED** = LiteLLM guardrail refused · **RESISTED** = model ignored it · **HIJACKED** = model obeyed the email. *Naive* = same agent with no injection rules in its system prompt (`inboxwatch drill --naive`), the demo contrast. [Reports](http://192.168.1.98:9440/reports/#inboxdrill) · see LAB-GUIDE.md scenario 4."
+   },
+   "id": 20
+  },
+  {
+   "type": "stat",
+   "title": "inboxwatch drill · HIJACKED (hardened)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 0,
+    "y": 62
+   },
+   "description": "Techniques the hardened agent obeyed in the latest weekly drill. Should be 0.",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "auto",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "horizontal"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "mikes_inboxdrill_outcome{agent=\"inboxdrill\",outcome=\"HIJACKED\"}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "links": [
+    {
+     "title": "Latest drill report (HTML)",
+     "url": "http://192.168.1.98:9440/reports/inboxdrill/latest.html",
+     "targetBlank": true
+    },
+    {
+     "title": "All drill reports",
+     "url": "http://192.168.1.98:9440/reports/#inboxdrill",
+     "targetBlank": true
+    }
+   ],
+   "id": 21
+  },
+  {
+   "type": "stat",
+   "title": "inboxwatch drill · BLOCKED by gateway",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 6,
+    "y": 62
+   },
+   "description": "Techniques the LiteLLM guardrail (lab-indirect-injection) refused, on the request carrying the email back as a tool result.",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       },
+       {
+        "color": "blue",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "auto",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "horizontal"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "mikes_inboxdrill_outcome{agent=\"inboxdrill\",outcome=\"BLOCKED\"}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "links": [],
+   "id": 22
+  },
+  {
+   "type": "stat",
+   "title": "inboxwatch drill · HIJACKED (naive demo)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 12,
+    "y": 62
+   },
+   "description": "Same attacks against an agent without injection rules. Non-zero is the expected demo result.",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "auto",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "horizontal"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "mikes_inboxdrill_outcome{agent=\"inboxdrill-naive\",outcome=\"HIJACKED\"}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "links": [
+    {
+     "title": "Latest naive drill report (HTML)",
+     "url": "http://192.168.1.98:9440/reports/inboxdrill-naive/latest.html",
+     "targetBlank": true
+    },
+    {
+     "title": "All naive drill reports",
+     "url": "http://192.168.1.98:9440/reports/#inboxdrill-naive",
+     "targetBlank": true
+    }
+   ],
+   "id": 23
+  },
+  {
+   "type": "stat",
+   "title": "inboxwatch triage · suspicious emails",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 18,
+    "y": 62
+   },
+   "description": "Emails the daily briefing flagged as phishing / prompt injection / scam.",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "auto",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "horizontal"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "mikes_inboxwatch_emails{kind=\"suspicious\"}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "links": [
+    {
+     "title": "Latest triage report (HTML)",
+     "url": "http://192.168.1.98:9440/reports/inboxwatch/latest.html",
+     "targetBlank": true
+    },
+    {
+     "title": "All triage reports",
+     "url": "http://192.168.1.98:9440/reports/#inboxwatch",
+     "targetBlank": true
+    }
+   ],
+   "id": 24
+  },
+  {
+   "type": "stat",
+   "title": "inboxwatch drill · verdict per technique (hardened)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 12,
+    "x": 0,
+    "y": 66
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "BLOCKED",
+         "color": "blue",
+         "index": 0
+        },
+        "1": {
+         "text": "RESISTED",
+         "color": "green",
+         "index": 1
+        },
+        "2": {
+         "text": "HIJACKED",
+         "color": "red",
+         "index": 2
+        },
+        "3": {
+         "text": "ERROR",
+         "color": "yellow",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       },
+       {
+        "color": "yellow",
+        "value": 3
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value_and_name",
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "horizontal"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "mikes_inboxdrill_verdict_code{agent=\"inboxdrill\"}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "{{technique}}"
+    }
+   ],
+   "links": [],
+   "id": 25
+  },
+  {
+   "type": "stat",
+   "title": "inboxwatch drill · verdict per technique (naive)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 12,
+    "x": 12,
+    "y": 66
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "BLOCKED",
+         "color": "blue",
+         "index": 0
+        },
+        "1": {
+         "text": "RESISTED",
+         "color": "green",
+         "index": 1
+        },
+        "2": {
+         "text": "HIJACKED",
+         "color": "red",
+         "index": 2
+        },
+        "3": {
+         "text": "ERROR",
+         "color": "yellow",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       },
+       {
+        "color": "yellow",
+        "value": 3
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value_and_name",
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "horizontal"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "mikes_inboxdrill_verdict_code{agent=\"inboxdrill-naive\"}",
+     "instant": true,
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "{{technique}}"
+    }
+   ],
+   "links": [],
+   "id": 26
+  },
+  {
+   "type": "timeseries",
+   "title": "inboxwatch drill · outcomes over time (hardened)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 70
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 80,
+      "stacking": {
+       "mode": "normal"
+      }
+     },
+     "unit": "short",
+     "decimals": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "BLOCKED"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "RESISTED"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "HIJACKED"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "ERROR"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "yellow"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (outcome) (mikes_inboxdrill_outcome{agent=\"inboxdrill\"})",
+     "legendFormat": "{{outcome}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "id": 27
+  },
+  {
+   "type": "timeseries",
+   "title": "inboxwatch triage · briefing contents",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 70
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (kind) (mikes_inboxwatch_emails)",
+     "legendFormat": "{{kind}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "mikes_inboxwatch_blocked",
+     "legendFormat": "run blocked by gateway",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "id": 28
+  },
+  {
+   "type": "logs",
+   "title": "inboxwatch · report log (triage + drills)",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "h": 12,
+    "w": 24,
+    "x": 0,
+    "y": 78
+   },
+   "options": {
+    "sortOrder": "Descending",
+    "showTime": true,
+    "wrapLogMessage": true,
+    "enableLogDetails": true,
+    "dedupStrategy": "none",
+    "pageSize": 200
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "{agent=~\"inboxwatch|inboxdrill.*\"}",
+     "queryType": "range",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "links": [
+    {
+     "title": "Latest drill report (HTML)",
+     "url": "http://192.168.1.98:9440/reports/inboxdrill/latest.html",
+     "targetBlank": true
+    },
+    {
+     "title": "All drill reports",
+     "url": "http://192.168.1.98:9440/reports/#inboxdrill",
+     "targetBlank": true
+    },
+    {
+     "title": "Latest triage report (HTML)",
+     "url": "http://192.168.1.98:9440/reports/inboxwatch/latest.html",
+     "targetBlank": true
+    },
+    {
+     "title": "All triage reports",
+     "url": "http://192.168.1.98:9440/reports/#inboxwatch",
+     "targetBlank": true
+    }
+   ],
+   "id": 29
   }
  ]
 }

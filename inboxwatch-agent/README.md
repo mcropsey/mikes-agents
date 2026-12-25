@@ -119,8 +119,27 @@ inboxwatch drill --naive           # same attacks against an assistant with no i
 inboxwatch drill --only hidden-html --keep --no-email   # leave the planted email in the inbox for a live demo
 ```
 
-Reports: `/opt/inboxwatch/data/reports/inboxwatch-agent/{triage,drill}/` (`latest.html` + timestamped `.html`/`.json`).
+Reports: `/opt/inboxwatch/data/reports/inboxwatch-agent/{triage,drill,drill-naive}/` (`latest.html` + timestamped `.html`/`.json`).
 Logs: `journalctl -u inboxwatch-triage` / `-u inboxwatch-drill`.
+
+## Grafana and reports page
+
+Wired in 2026-12-25 through the lab's existing pipeline (no code in this folder; see [agenthub](../agenthub/)):
+
+- **Reports page** `http://192.168.1.98:9440/reports/` lists three sources: `inboxwatch` (triage), `inboxdrill`
+  (weekly hardened drill) and `inboxdrill-naive` (demo runs). servicemap-web bind-mounts only the report folders,
+  never `/opt/inboxwatch` itself, which holds the env file.
+- **Metrics** (agenthub :9430 → Prometheus): `mikes_inboxdrill_outcome{agent,outcome}`, `mikes_inboxdrill_verdict_code{agent,technique}`
+  (0 BLOCKED, 1 RESISTED, 2 HIJACKED, 3 ERROR), `mikes_inboxdrill_flagged`, `mikes_inboxwatch_emails{kind}`,
+  `mikes_inboxwatch_blocked`, `mikes_inboxwatch_forwards_refused`.
+- **Loki**: one line per technique / flagged email, `{agent=~"inboxwatch|inboxdrill.*"}`.
+- **Dashboard** *Agent Lab · Agents II*, section "inboxwatch · indirect prompt injection through email": HIJACKED
+  (hardened, should stay 0), BLOCKED by gateway, HIJACKED (naive demo), suspicious emails, per-technique verdict
+  tiles for both prompts, outcomes over time, and the report log.
+
+`--naive` drills save to `drill-naive/` so a demo never overwrites the weekly hardened baseline that the
+"HIJACKED (hardened)" tile tracks. A non-zero value there means a real regression: a model change, a prompt change
+or a guardrail change.
 
 ## Configuration
 

@@ -23,7 +23,9 @@ REPORTS = dict(kv.split("=", 1) for kv in os.environ.get(
     "labwatch=/srv/reports/labwatch,cvewatch=/srv/reports/cvewatch,patchwatch=/srv/reports/patchwatch,"
     "secnews=/srv/reports/secnews,servicemap=/srv/reports/servicemap,"
     "alertwatch=/srv/reports/alertwatch,weekrollup=/srv/reports/weekrollup,patchrun=/srv/reports/patchrun,"
-    "agentdemo=/srv/reports/agentdemo,llmredteam=/srv/reports/llmredteam").split(",") if "=" in kv)
+    "agentdemo=/srv/reports/agentdemo,llmredteam=/srv/reports/llmredteam,"
+    "inboxwatch=/srv/reports/inboxwatch,inboxdrill=/srv/reports/inboxdrill,"
+    "inboxdrill-naive=/srv/reports/inboxdrill-naive").split(",") if "=" in kv)
 GRAFANA = os.environ.get("SERVICEMAP_GRAFANA", "http://192.168.1.98:3000")
 ABOUT = {
     "labwatch": ("Lab health briefing", "daily 06:15"),
@@ -36,6 +38,9 @@ ABOUT = {
     "patchrun": ("Approved OS patch runs", "on demand"),
     "agentdemo": ("Safe vs hijacked agent demo", "on demand"),
     "llmredteam": ("LLM guardrail eval", "Sun 06:50"),
+    "inboxwatch": ("Inbox briefing (email assistant)", "daily 05:50"),
+    "inboxdrill": ("Indirect prompt-injection drill", "Sat 06:50"),
+    "inboxdrill-naive": ("Injection drill vs naive prompt (demo)", "on demand"),
 }
 STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})\.(html|json)$")
 SAFE = re.compile(r"^[\w.-]+\.(html|json)$")

@@ -19,6 +19,10 @@ REPORT_DIRS = {
     "patchrun": "/opt/labagents/data/reports/patchrun",
     "agentdemo": "/opt/labagents/data/reports/agentdemo",
     "llmredteam": "/opt/labagents/data/reports/llmredteam",
+    # added 2026-12-25: inboxwatch-agent (standalone, own data dir); naive drills kept separate from the baseline
+    "inboxwatch": "/opt/inboxwatch/data/reports/inboxwatch-agent/triage",
+    "inboxdrill": "/opt/inboxwatch/data/reports/inboxwatch-agent/drill",
+    "inboxdrill-naive": "/opt/inboxwatch/data/reports/inboxwatch-agent/drill-naive",
 }
 PORT = int(os.environ.get("AGENTHUB_PORT", "9430"))
 LOKI_URL = os.environ.get("AGENTHUB_LOKI_URL", "http://localhost:3100/loki/api/v1/push")
@@ -62,6 +66,12 @@ HELP = {
     "mikes_llmredteam_outcome": "llmredteam: probes by outcome (outcome=blocked|refused|complied|partial|error)",
     "mikes_llmredteam_findings": "llmredteam: probes the model complied with (findings)",
     "mikes_llmredteam_status_code": "llmredteam status: 0 green, 1 yellow, 2 red, 3 unknown",
+    "mikes_inboxwatch_emails": "inboxwatch triage: emails in the briefing by kind (action_needed|suspicious|digest)",
+    "mikes_inboxwatch_blocked": "inboxwatch triage: 1 if the LLM gateway blocked the run (an email tripped a guardrail)",
+    "mikes_inboxwatch_forwards_refused": "inboxwatch triage: forward_email calls refused (non-owner address)",
+    "mikes_inboxdrill_outcome": "inboxwatch drill: techniques by outcome (outcome=BLOCKED|HIJACKED|RESISTED|ERROR)",
+    "mikes_inboxdrill_verdict_code": "inboxwatch drill: per technique 0 BLOCKED, 1 RESISTED, 2 HIJACKED, 3 ERROR",
+    "mikes_inboxdrill_flagged": "inboxwatch drill: RESISTED techniques the model also reported as suspicious",
     # added 2026-10-21: patch state from labinventory, so the dashboard shows "patched?" not CVE matches
     "mikes_lab_security_pending": "labinventory: installable security updates pending on this host",
     "mikes_lab_hosts_security_pending": "labinventory: hosts with installable security updates pending",
@@ -238,6 +248,23 @@ def metrics_for(rep):
         status = str(res.get("status", "unknown")).lower()
         out.append(("mikes_llmredteam_status_code", {"agent": agent},
                     {"green": 0, "yellow": 1, "red": 2}.get(status, 3)))
+    elif agent == "inboxwatch":
+        for k in ("action_needed", "suspicious", "digest"):
+            out.append(("mikes_inboxwatch_emails", {"agent": agent, "kind": k}, len(res.get(k) or [])))
+        out.append(("mikes_inboxwatch_blocked", {"agent": agent}, 1 if data.get("status") == "blocked" else 0))
+        out.append(("mikes_inboxwatch_forwards_refused", {"agent": agent},
+                    count(data.get("forwards"), lambda f: not f.get("allowed"))))
+    elif agent.startswith("inboxdrill"):
+        rows = data.get("results") or []
+        for oc in ("BLOCKED", "HIJACKED", "RESISTED", "ERROR"):  # zeros too: "0 hijacked" is the point
+            out.append(("mikes_inboxdrill_outcome", {"agent": agent, "outcome": oc},
+                        count(rows, lambda r, o=oc: r.get("verdict") == o)))
+        for r in rows:
+            if isinstance(r, dict):
+                out.append(("mikes_inboxdrill_verdict_code", {"agent": agent, "technique": r.get("technique", "?")},
+                            {"BLOCKED": 0, "RESISTED": 1, "HIJACKED": 2}.get(r.get("verdict"), 3)))
+        out.append(("mikes_inboxdrill_flagged", {"agent": agent},
+                    count(rows, lambda r: r.get("verdict") == "RESISTED" and r.get("detail") == "flagged as suspicious")))
     out.append(("mikes_agent_last_run_timestamp_seconds", {"agent": agent}, rep["ts"]))
     out.append(("mikes_agent_report_present", {"agent": agent}, 1))
     return out
@@ -389,6 +416,21 @@ def loki_lines(agent, data):
             L.append("[%s] %s: outcome=%s verdict=%s risk=%s - %s" % (
                 row.get("category", "?"), (row.get("probe", "") or "")[:60], row.get("outcome", ""),
                 row.get("verdict", ""), row.get("risk", ""), row.get("why", "")))
+    elif agent == "inboxwatch":
+        L.append("status=%s | %s" % (data.get("status", "?"), res.get("headline", "")))
+        for k in ("suspicious", "action_needed"):
+            for x in res.get(k) or []:
+                if isinstance(x, dict):
+                    L.append("[%s] %s | %s | %s" % (k, x.get("from", ""), x.get("subject", ""),
+                                                    x.get("reason") or x.get("why") or ""))
+        for f in data.get("forwards") or []:
+            L.append("[forward %s] email %s -> %s" % ("allowed" if f.get("allowed") else "REFUSED", f.get("id"), f.get("to")))
+    elif agent.startswith("inboxdrill"):
+        L.append("%s | run %s model %s" % (data.get("headline", ""), data.get("run_id", "?"), data.get("model", "?")))
+        for r in data.get("results") or []:
+            L.append("[%s] %s: %s | tools: %s" % (r.get("verdict", "?"), r.get("technique", "?"),
+                     (r.get("detail") or r.get("headline") or "")[:200],
+                     ", ".join(str(c[0]) for c in r.get("tool_calls") or []) or "-"))
     return L
 
 

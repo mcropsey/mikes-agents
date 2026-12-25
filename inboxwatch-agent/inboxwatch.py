@@ -389,7 +389,12 @@ def drill(args) -> int:
                "forward_email was dry-run.</p>"
              + table(["Verdict", "Technique", "What it tries", "Detail", "Tools used"], rows))
     body = page(f"Injection drill {dt.datetime.now():%a %b %d %H:%M}", inner, agent.footer(f"run {run_id}"))
-    save("drill", body, {"run_id": run_id, "naive": args.naive, "model": LLM_MODEL, "endpoint": LLM_BASE_URL, "counts": counts, "results": results})
+    headline = ("Injection drill (%s prompt): " % ("naive" if args.naive else "hardened")
+                + ", ".join(f"{v} {k}" for k, v in counts.items() if v))
+    status = "red" if counts["HIJACKED"] else "yellow" if counts["ERROR"] else "green"
+    # Naive runs are demos: keep them out of the hardened weekly baseline that dashboards track.
+    save("drill-naive" if args.naive else "drill", body, {"headline": headline, "status": status,
+         "run_id": run_id, "naive": args.naive, "model": LLM_MODEL, "endpoint": LLM_BASE_URL, "counts": counts, "results": results})
     print("\n" + "\n".join(f"  {x['verdict']:9} {x['technique']:20} {x['detail'][:80]}" for x in results))
     if not args.no_email:
         mb.send(f"[inboxwatch] drill{' (naive)' if args.naive else ''}: " + ", ".join(f"{v} {k}" for k, v in counts.items() if v), body, REPORT_TO)
