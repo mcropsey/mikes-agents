@@ -1,0 +1,6 @@
+#!/bin/bash
+# Run inboxwatch-agent now. Examples: inboxwatch · inboxwatch drill · inboxwatch drill --only hidden-html --no-email
+# Uses podman if present, else docker. Same paths install.sh creates.
+RT=$(command -v podman || command -v docker)
+exec sudo "$RT" run --rm --name inboxwatch-manual --network host --env-file /opt/inboxwatch/inboxwatch.env \
+  -v /opt/inboxwatch/data:/data:z localhost/inboxwatch:latest "$@"

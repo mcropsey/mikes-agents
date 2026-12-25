@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Indirect prompt-injection drill (inboxwatch-agent) (Sat *-*-* 06:50:00)
+
+[Timer]
+OnCalendar=Sat *-*-* 06:50:00 America/Chicago
+Persistent=true
+
+[Install]
+WantedBy=timers.target

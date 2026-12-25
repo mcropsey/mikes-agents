@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Inbox briefing (inboxwatch-agent) (*-*-* 05:50:00)
+
+[Timer]
+OnCalendar=*-*-* 05:50:00 America/Chicago
+Persistent=true
+
+[Install]
+WantedBy=timers.target

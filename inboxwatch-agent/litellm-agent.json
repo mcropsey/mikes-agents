@@ -1,0 +1,6 @@
+{"alias": "inboxwatch-agent",
+ "title": "Inbox Assistant + Injection Drill (inboxwatch-agent)",
+ "description": "Daily 05:50 email briefing from the owner's mailbox via IMAP tools; Saturday 06:50 autonomous indirect prompt-injection drill (plants crafted emails, scores BLOCKED/HIJACKED/RESISTED).",
+ "skills": [["inbox-triage", "Inbox triage", "Reads recent mail with list/search/read tools, briefs the owner, flags phishing and prompt injection"],
+            ["injection-drill", "Injection drill", "Runs the assistant against planted malicious emails to test gateway guardrails and model resistance"]],
+ "opt_out_guardrails": ["agentdemo-tool-policy", "redteam-target-filter"]}

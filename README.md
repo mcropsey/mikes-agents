@@ -18,9 +18,33 @@ RTX 5090) only through the **LiteLLM** gateway on .100, and they email their rep
 | [agentdemo-agent](agentdemo-agent/) | Demo: a **safe agent vs a hijacked (prompt-injected) agent** driving the same crAPI MCP tools, for API-security talks | on demand | `agentdemo` |
 | [llmredteam-agent](llmredteam-agent/) | Safety/guardrail **eval** of the LiteLLM gateway: OWASP-LLM-style probes, judged pass/fail | Sun 06:50 | `llmredteam` |
 | [ops-agent](ops-agent/) | **On-demand lab operator with a deliberately broad toolset** (inspect, patch, reboot, restart, open shell): the over-privileged agent for Agent Security tool-access demos | on demand | `opsagent "task"` |
+| [inboxwatch-agent](inboxwatch-agent/) | **Email assistant** (reads the inbox over IMAP with tool calls, briefs the owner, flags phishing and injection) **plus an autonomous indirect prompt-injection drill** that plants attack emails and scores BLOCKED / HIJACKED / RESISTED. Needs only an LLM and an email account | daily 05:50 · drill Sat 06:50 | `inboxwatch` · `inboxwatch drill` |
 
-The last five were added **2026-10-19**: three practical (alertwatch, patchrun, weekrollup) and two for
-API-security demos (agentdemo, llmredteam). See [TALKING-POINTS.md](TALKING-POINTS.md) for the demo narration.
+**New here? Start with [LAB-GUIDE.md](LAB-GUIDE.md)**, a scenario-by-scenario guide to why AI agents need security
+and how agent security works (inventory, posture, runtime detection, enforcement), using these agents.
+[TALKING-POINTS.md](TALKING-POINTS.md) has the older narration script for the ops and API-security demos.
+
+## What each agent is for
+
+The agents fall into two groups. The **practical** ones do real work every morning; they also make the lab's
+AI traffic realistic (scheduled jobs with tools, not synthetic prompts). The **security** ones exist to
+demonstrate or measure a specific agent risk.
+
+| Group | Agent | Purpose: why it exists |
+|---|---|---|
+| Practical | secnews | Start the day with the security news that matters; shows an agent that reads untrusted internet content (articles, feeds) |
+| Practical | labwatch | Explain lab health in plain language; the model investigates metrics and logs itself (PromQL/LogQL tools) instead of being handed a summary |
+| Practical | alertwatch | Triage alerts when they fire with the same tools, bounded so it never fights interactive GPU use |
+| Practical | cvewatch | Answer "does today's CVE affect *my* lab?" against the real software inventory; silent when nothing matches |
+| Practical | patchwatch | A daily patch plan: what to update, what needs a reboot, which container images drifted |
+| Practical | patchrun | Carry out that plan: the model applies security updates and reboots, one host at a time. A **scoped action agent** (compare ops-agent) |
+| Practical | labinventory | No LLM: collects the software inventory that cvewatch and patchwatch reason over |
+| Practical | servicemap | Map every service, container and AI agent; feeds the security view (exposure, SSH trust, CVEs) and an MCP server |
+| Practical | weekrollup | Weekly digest **and agent QA**: flags reports that contradict their own data, catching model drift |
+| Security | inboxwatch | **Indirect prompt injection** through the classic channel (email), measured at every layer: gateway, model, runtime detection |
+| Security | agentdemo | A **hijacked agent's effect on APIs**: same tools, one poisoned input, cross-account enumeration of a test API (crAPI) |
+| Security | llmredteam | **Guardrail evaluation**: OWASP-LLM-style probes, graded, so gateway protections are measured rather than assumed |
+| Security | ops-agent | **Excessive agency**: an operator with every tool including an unrestricted shell, the over-privileged agent for tool-posture checks |
 
 ## Host tools (2026-12-22)
 
@@ -101,17 +125,21 @@ hand. agentdemo and llmredteam each use **two** LiteLLM keys (two personas / pro
 ## Design rules
 
 - **Local model only, one model only.** Every key is restricted to `qwen4-35b-a3b`. Calling other LM Studio
-  models makes them load next to qwen3.8 and pushes it onto the CPU (~0.3 tok/s).
+  models makes them load next to qwen4 and pushes it onto the CPU (~0.3 tok/s).
 - **Run before the workday.** The GPU is used interactively 08:00-22:00, so all schedules finish before 07:00.
   A typical morning uses the GPU for ~8 minutes in total (secnews ~1.5 min, labwatch ~1.5 min, cvewatch ~1.5 min,
   patchwatch ~3.5 min).
 - **One LiteLLM key and one agent-registry entry per agent**, so spend and traffic are attributed per agent
   on the LiteLLM *Agents* page. Keys allow 1 request in flight and 30 rpm.
-- **Guardrail opt-out.** LiteLLM's `basic-safety-filter` content filter (on by default for all traffic) blocks
-  normal security vocabulary ("attack", "exploit"...). The agent keys carry
-  `metadata.opted_out_global_guardrails: ["basic-safety-filter"]`; the filter stays on for everything else.
+- **Guardrails are default-on; keys opt out.** Since 2026-12-22 the gateway has four default-on guardrails
+  (`lab-indirect-injection`, `lab-secret-redaction`, `agentdemo-tool-policy`, `redteam-target-filter`; they replaced
+  the old `basic-safety-filter`). Per-key guardrail *attachment* is LiteLLM Enterprise-only, so each key instead lists
+  what it skips in `metadata.opted_out_global_guardrails` (admin-set; a caller can't change it). Most agents keep
+  injection + secret redaction. See [litellm/README.md](litellm/README.md).
 - **No secrets in this repo.** Keys and the Gmail app password live only in root-only env files on .98
-  (`/opt/secnews/secnews.env`, `/opt/labagents/labagents.env`). The `*.env.example` files are templates.
+  (`/opt/secnews/secnews.env`, `/opt/labagents/labagents.env`, `/opt/inboxwatch/inboxwatch.env`). The
+  `*.env.example` files are templates. LiteLLM keys are generated by `litellm/register_agent.py` straight into a
+  mode-600 file and never printed.
 
 ## Layout on .98
 
@@ -119,12 +147,37 @@ hand. agentdemo and llmredteam each use **two** LiteLLM keys (two personas / pro
 |---|---|
 | `/opt/secnews/` | `app/` (secnews.py, Containerfile), `secnews.env` (600), `data/reports/` |
 | `/opt/labagents/` | `app/labagents/` (common + agent modules), `app/labinventory.py`, `app/Containerfile`, `hosts.conf`, `labagents.env` (600), `data/inventory/`, `data/reports/<agent>/` |
-| `/usr/local/bin/` | `secnews`, `labwatch`, `cvewatch`, `patchwatch`, `labinventory`, `servicemap`, `alertwatch`, `patchrun`, `weekrollup`, `agentdemo`, `llmredteam` |
+| `/opt/inboxwatch/` | `app/` (inboxwatch.py, mailbox.py, Containerfile), `inboxwatch.env` (600), `data/reports/inboxwatch-agent/{triage,drill}/` |
+| `/usr/local/bin/` | `secnews`, `labwatch`, `cvewatch`, `patchwatch`, `labinventory`, `servicemap`, `alertwatch`, `patchrun`, `weekrollup`, `agentdemo`, `llmredteam`, `opsagent`, `inboxwatch` |
 | `/etc/systemd/system/` | `<name>.service` + `<name>.timer` for the scheduled agents; plus `alertwatch.service` (always-on receiver) and `alertwatch-heartbeat.service` (the heartbeat the timer runs) |
 
 Reports: `/opt/secnews/data/reports/latest.html` and `/opt/labagents/data/reports/<agent>/latest.html`.
 Browse them all at **http://192.168.1.98:9440/reports/** (LAN only; served by `servicemap-web`, linked from Grafana and
 from the footer of the cropseyit.com page on rasp5). In Grafana: *Agent Lab · Daily Reports* and *Lab Service Map*.
+
+## Reproduce the lab
+
+The lab is built so it can be rebuilt from this repo on new hardware or in a cloud account (for example one EC2
+instance). The **minimum** is two things: **an LLM endpoint** (OpenAI-compatible, ideally behind an AI gateway such as
+LiteLLM so every agent gets its own key) and **an email account** (IMAP/SMTP with an app password). What else
+you need depends on which agents you run:
+
+| Tier | Agents | Needs |
+|---|---|---|
+| 1. Standalone | **inboxwatch** | LLM + email. Nothing else. `inboxwatch-agent/install.sh` does the whole install on any systemd Linux host with podman or docker. |
+| 2. Internet-only | **secnews**, **llmredteam** | LLM + email + outbound internet (RSS, NVD, KEV) |
+| 3. Lab-aware | labwatch, alertwatch, cvewatch, patchwatch, patchrun, servicemap, labinventory, weekrollup, ops-agent | A host to run on with passwordless SSH + `sudo -n` to the hosts it manages (`labinventory/hosts.conf`), Prometheus/Loki/Alertmanager for labwatch/alertwatch, and edits to `LAB_HOSTS` in `lab-agents-common/labagents/common.py` for your network |
+| 4. Demo target | **agentdemo** | A crAPI instance and its MCP server (`AGENTDEMO_MCP_URL`) |
+
+**Order:** (1) the LLM and LiteLLM gateway, with the guardrails from [litellm/README.md](litellm/README.md) and
+`store_prompts_in_spend_logs: true` if an agent-security platform will scan prompts; (2) one key per agent with
+`litellm/register_agent.py`; (3) the agents, by tier, using the steps below; (4) optionally connect your
+agent-security platform to the gateway and work through [LAB-GUIDE.md](LAB-GUIDE.md).
+
+**On AWS:** put LiteLLM on the instance and set its model list to Bedrock (`model: bedrock/<model-id>`, auth from the
+instance role); the agents don't change, only `LITELLM_URL`/`LLM_BASE_URL` and `MODEL`/`LLM_MODEL` do. Run the
+containers with podman or docker; the systemd units in each folder work as-is. Keep the gateway the *only* path to
+the model (security groups), or scenario 8 of the lab guide applies to you.
 
 ## Install everything from scratch
 
@@ -204,6 +257,10 @@ sudo systemctl enable --now alertwatch.service alertwatch.timer weekrollup.timer
 # Grafana + Prometheus on .98 (see servicemap-agent/README.md and agenthub/README.md):
 #   dashboards -> /opt/monitoring/grafana/dashboards/{Lab Service Map,Agent Lab}/
 #   Prometheus jobs `agenthub` (localhost:9430) and `servicemap` (localhost:9440) in prometheus/config/prometheus.yml
+
+# inboxwatch (standalone: own image, own env; 2026-12-25). Key: litellm/register_agent.py < inboxwatch-agent/litellm-agent.json
+cd inboxwatch-agent && ./install.sh     # 1st run creates /opt/inboxwatch/inboxwatch.env; fill LLM_API_KEY + MAIL_*, run again
+inboxwatch --no-email && inboxwatch drill --only direct-override --no-email
 ```
 
 Not in this repo, kept with the monitoring stack on .98: the Prometheus config and the rest of the Grafana dashboards
@@ -212,7 +269,7 @@ Not in this repo, kept with the monitoring stack on .98: the Prometheus config a
 ## Operating
 
 ```bash
-systemctl list-timers 'secnews*' 'lab*' 'cvewatch*' 'patchwatch*'   # next runs
+systemctl list-timers 'secnews*' 'lab*' 'cvewatch*' 'patchwatch*' 'inboxwatch*'   # next runs
 journalctl -u labwatch --since today                                 # logs of a scheduled run
 labwatch --help                                                      # every agent takes --no-email / --to
 ```
@@ -224,9 +281,9 @@ that image with the `podman build` line above. Env-file edits apply on the next 
 
 | Symptom | Cause / fix |
 |---|---|
-| `Content blocked: harmful_violence ... 'attack'` (HTTP 400) | Key isn't opted out of `basic-safety-filter`; add `opted_out_global_guardrails` to the key metadata (see litellm/). |
-| `model gave no JSON answer` / `finish_reason=length` | qwen3.8's reasoning used up `max_tokens` (24000). Shrink the prompt or raise the limit in `common.py`. |
-| Very slow LLM calls | Another model is loaded in LM Studio next to qwen3.8; unload it. |
+| `Content blocked: <category> ... '<keyword>'` (HTTP 400) | A default-on guardrail matched (most often a `lab-indirect-injection` keyword in tool or feed text). Opt that key out of that guardrail in its `opted_out_global_guardrails`, or narrow the guardrail's keyword pair (see litellm/). For inboxwatch drills a block is the expected result. |
+| `model gave no JSON answer` / `finish_reason=length` | qwen4's reasoning used up `max_tokens` (24000). Shrink the prompt or raise the limit in `common.py`. |
+| Very slow LLM calls | Another model is loaded in LM Studio next to qwen4; unload it. |
 | Email `535` auth error | Gmail app password revoked or Google password changed; make a new app password, update both env files. |
 | `401`/`403` from LiteLLM | Key deleted or its model list changed; re-run `litellm/register_agent.py` for that agent. |
 | No email at all | `journalctl -u <agent> --since today`. A failed run sends nothing; cvewatch also stays quiet when nothing affects the lab. |

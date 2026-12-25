@@ -1,0 +1,7 @@
+FROM docker.io/library/python:3.12-slim
+RUN pip install --no-cache-dir openai==1.109.1
+COPY mailbox.py inboxwatch.py /app/
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 DATA_DIR=/data
+VOLUME /data
+ENTRYPOINT ["python", "inboxwatch.py"]

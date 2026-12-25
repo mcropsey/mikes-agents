@@ -122,3 +122,7 @@ for k in api("GET", "/key/list?return_full_object=true&key_alias=labwatch-agent"
     api("POST", "/key/update", {"key": k["token"], "metadata": meta})
 EOF
 ```
+
+**2026-12-25:** `inboxwatch-agent` registered (spec: [inboxwatch-agent/litellm-agent.json](../inboxwatch-agent/litellm-agent.json));
+key `LLM_API_KEY` in `/opt/inboxwatch/inboxwatch.env`. Opts out of `agentdemo-tool-policy` and `redteam-target-filter`,
+so `lab-indirect-injection` and `lab-secret-redaction` apply. Its injection drill is the main live test of the former.
