@@ -50,6 +50,9 @@ card = {
         "skills": [{"id": i, "name": n, "description": d, "tags": ["lab-ops"]} for i, n, d in spec.get("skills", [])],
     },
     "object_permission": {"models": models},
+    # Primary model: without it Agent Security shows the agent object as "No primary model" (fixed by hand on
+    # 2026-12-22 for the first 12 agents and on 2026-12-25 for inboxwatch-agent; now set at registration).
+    "litellm_params": {"model": models[0]},
 }
 status, agents = api("GET", "/v1/agents")
 existing = next((a for a in agents if a.get("agent_name") == alias), None) if status == 200 else None
