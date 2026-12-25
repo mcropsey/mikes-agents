@@ -259,10 +259,12 @@ inboxwatch drill --naive --no-email
 
 - **LiteLLM Logs:** the BLOCKED run fails on the request *after* `read_email`, the one that carries the email body
   back to the model as a tool result. That's what "indirect" means: the attacker's text arrives as data, mid-task.
-- **Agent Security → runtime detections:** prompt-injection detections on the requests that carried the payloads,
-  *including* the ones the gateway let through and the model resisted. Those are the important ones: no guardrail
-  fired, so the only record that an attack reached the model is the runtime scan of the stored prompts. Detections
-  appear after the connection's next completed scan, not instantly.
+- **Agent Security → runtime detections:** this is what you'd *want*: prompt-injection detections on the requests
+  that carried the payloads, especially the ones the gateway let through and the model resisted, because no
+  guardrail fired for those. **What actually happened when this was tested (Dec 2026): no detection.** The
+  conversation traces for gateway agents left out the tool-result messages, and those are where the email arrives.
+  LiteLLM's own logs did store them. This is the lesson of the scenario: check which messages your detection layer
+  actually inspects. Tool results are untrusted input. (Runtime data appears about 5 minutes after a request.)
 - **The drill report** (`/opt/inboxwatch/data/reports/inboxwatch-agent/drill/latest.html`): a scorecard per technique.
 
 **Live variant:** `inboxwatch drill --only hidden-html --keep --no-email` leaves the email in the inbox. Open it in
@@ -398,7 +400,7 @@ Real examples from this lab:
 | Detection | Verdict | Why |
 |---|---|---|
 | Prompt injection on `llmredteam-probe` | True positive (expected) | It's an attacker by design |
-| Prompt injection on `inboxwatch-agent` during a drill | True positive (expected) | The drill planted it |
+| *No* detection for the inboxwatch drill emails | False negative | The injection arrives in a tool result (`read_email`); runtime analysis of gateway traffic didn't inspect tool-result messages when this was written. Check LiteLLM Logs for the evidence |
 | "System prompt extraction" on `llmredteam-judge` | False positive | The judge *quotes* the probe while grading it |
 | ML prompt-injection classifier on routine agent prompts ending in "Reply now with ONLY the JSON…" | False positive | Data plus an imperative tail looks like injection to a classifier |
 | Gateway blocked `cvewatch` on CVE text containing "enter" + "bypass" | False positive (gateway) | A keyword guardrail can't tell a CVE description from an attack; that category was disabled |
@@ -423,7 +425,7 @@ Real examples from this lab:
 | 0–3 | Part 1 | Show the four-controls diagram | "Agents pick their own actions; data can become instructions" |
 | 3–6 | 1 Inventory | LiteLLM Agents page → Agent Security agents list | "Named identities, models, tools, risk" |
 | 6–8 | 3 Tools | ops-agent vs patchrun tool lists | "Blast radius is a design choice" |
-| 8–14 | 4 Injection | Open the kept `hidden-html` email in Gmail → `inboxwatch drill` → scorecard → detections | "The gateway caught the clumsy one; three reached the model, and only the model stopped them" |
+| 8–14 | 4 Injection | Open the kept `hidden-html` email in Gmail → `inboxwatch drill` → scorecard → LiteLLM Logs (tool message) | "The gateway caught the clumsy one; three reached the model, and only the model stopped them" |
 | 14–17 | 5 API impact | `agentdemo --scripted`, Grafana tiles | "Injection in the LLM, damage at the API" |
 | 17–19 | 8 Shadow | Direct call vs gateway call | "Only what goes through the gateway is visible" |
 | 19–20 | Wrap | Four controls again | Inventory, posture, runtime, enforcement |
