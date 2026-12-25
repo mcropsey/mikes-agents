@@ -17,6 +17,21 @@ LiteLLM runs on **192.168.1.100** (moved from .101 on 2026-12-03, quadlet units 
 
 The guardrail opt-out is read only from admin-set key/team metadata. A caller can't set it in a request.
 
+## Key vs agent entry (and the "primary model" field)
+
+Each agent is **two LiteLLM objects**, both created by `register_agent.py`:
+
+| Object | What it does | Affects traffic? |
+|---|---|---|
+| **Virtual key** (alias = agent name) | Authenticates every request; `models` limits what it may call; rate limits; guardrail opt-outs; `agent_id` links it to the entry below | **Yes**: this is how requests reach a model |
+| **Agent registry entry** (`/v1/agents`) | Describes the agent: card, skills, and `litellm_params.model`, its *primary model* | **No**: descriptive only |
+
+The model that serves a request is the one the agent asks for (`MODEL` / `LLM_MODEL`), checked against the key's
+`models`. The entry's `litellm_params.model` routes nothing, but Agent Security reads it as the agent's primary
+model: empty means the agent object shows **"No primary model"** in the inventory and posture. `register_agent.py`
+sets it from `models[0]` since 2026-12-25; entries created before then were patched with
+`PATCH /v1/agents/{id}` `{"litellm_params": {"model": "qwen4-35b-a3b"}}`.
+
 ## Agents
 
 | alias | title | env var on .98 |

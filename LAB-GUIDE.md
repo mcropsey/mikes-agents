@@ -115,6 +115,14 @@ that an agent exists at all if it bypasses the gateway. That's the job of invent
   next to qwen4, so unload it in LM Studio afterwards.
 - LiteLLM must have `store_prompts_in_spend_logs: true`. Without it, Agent Security sees metadata but no prompt
   content, and runtime detection shows "partial coverage".
+- **Collection isn't live.** A gateway connection is pulled, not streamed. Measured in this lab: prompts are
+  read about every **5 minutes**, so detections for known agents appear ~5 minutes after the traffic. **New
+  agents** appear only after the next *discovery* pass (key and agent lists), which ran every **25–60 minutes**.
+  A brand-new agent's traffic waits until then. Use **Rescan** on the connection before a demo that introduces
+  a new agent.
+- **Don't change the connection's gateway URL casually.** The URL is part of each discovered agent's identity.
+  Changing it (even `http://` → `https://` for the same host) creates a second copy of every agent, re-scans
+  recent traffic against the copies, and leaves your earlier triage on the old copies.
 
 ---
 
