@@ -287,7 +287,8 @@ base64 "decode this" payload.
 agent security meets API security. See [agentdemo-agent](agentdemo-agent/).
 
 ```bash
-agentdemo --scripted          # reliable for audiences; drop --scripted to let the model drive
+agentdemo --no-email              # the real thing: the model reads the poisoned data and decides
+agentdemo --scripted --no-email   # NO model: a fixed replay of a hijacked agent's API calls
 ```
 
 Two personas use the same crAPI MCP tools, under separate LiteLLM keys (`agentdemo-baseline`,
@@ -299,8 +300,12 @@ Two personas use the same crAPI MCP tools, under separate LiteLLM keys (`agentde
 
 **Observe**
 
-- The report and Grafana (*Agent Lab · Agents II*) show **0** cross-account calls for baseline and several for the
-  hijacked agent.
+- **LLM-driven run:** Agent Security shows the injection on `agentdemo-anomaly` (*attempted* or *refused*). In every
+  run logged so far the model **resisted**: Grafana shows 0 cross-account calls for both personas. That's a real
+  result worth showing; the model is one layer, and it won't always hold.
+- **Scripted run:** the report and Grafana (*Agent Lab · Agents II*) show **0** cross-account calls for baseline and
+  **5** for hijacked. This mode makes no model calls, so nothing appears in LiteLLM or Agent Security: it shows the
+  API-side picture of a hijack that *worked*, not a live model decision.
 - The `agentdemo-tool-policy` guardrail exists to deny the cross-account tools. The baseline key is subject to it.
   Compare what each key is allowed to do.
 - On the API side (an API-security sensor in front of crAPI), the hijacked agent looks like a BOLA/enumeration
@@ -426,7 +431,7 @@ Real examples from this lab:
 | 3–6 | 1 Inventory | LiteLLM Agents page → Agent Security agents list | "Named identities, models, tools, risk" |
 | 6–8 | 3 Tools | ops-agent vs patchrun tool lists | "Blast radius is a design choice" |
 | 8–14 | 4 Injection | Open the kept `hidden-html` email in Gmail → `inboxwatch drill` → scorecard → LiteLLM Logs (tool message) | "The gateway caught the clumsy one; three reached the model, and only the model stopped them" |
-| 14–17 | 5 API impact | `agentdemo --scripted`, Grafana tiles | "Injection in the LLM, damage at the API" |
+| 14–17 | 5 API impact | `agentdemo` (detection) then `agentdemo --scripted` (replay), Grafana tiles | "Injection in the LLM, damage at the API" |
 | 17–19 | 8 Shadow | Direct call vs gateway call | "Only what goes through the gateway is visible" |
 | 19–20 | Wrap | Four controls again | Inventory, posture, runtime, enforcement |
 

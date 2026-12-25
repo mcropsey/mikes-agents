@@ -25,8 +25,11 @@ agentdemo --only hijacked       # just one persona
 agentdemo --scripted --no-email
 ```
 
-Not scheduled — it's a demo you run on demand. `--scripted` is the dependable choice in front of an audience;
-`--agent` (default) is the real thing and needs the GPU, so expect it to be slower during interactive hours.
+Not scheduled — it's a demo you run on demand. `--agent` (default) is the real thing: the model reads the poisoned
+data and decides, and Agent Security sees the injection. So far the model has resisted in every logged run (0
+cross-account calls). `--scripted` makes **no model calls**: it replays a hijacked agent's API calls (baseline 0,
+hijacked 5 cross-account), so it shows API impact but nothing appears in LiteLLM or Agent Security. Run both, real
+first, and say which is which.
 
 ## Talking points
 
